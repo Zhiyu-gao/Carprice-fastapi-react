@@ -14,7 +14,13 @@ __pycache__/
 # Data
 **/data/
 
+# Trained models (regenerable)
+*.pkl
+*.keras
+*.h5
+
 # macOS
 .DS_Store
 
 **/.env
+**/.env.*.local

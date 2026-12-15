@@ -40,7 +40,7 @@
 
 ## 环境要求
 
-- Python 3.11+
+- Python 3.14+（主后端 backend）、Python 3.13+（AI 服务 ai_service）
 - [uv](https://docs.astral.sh/uv/)
 - Node.js 20+
 - npm

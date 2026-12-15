@@ -332,7 +332,7 @@ async def get_current_user(
         if sub is None:
             raise credentials_exception
         user_id = int(sub)
-    except JWTError, ValueError:
+    except (JWTError, ValueError):
         # JWT 格式错误 / sub 不是数字
         raise credentials_exception
 
