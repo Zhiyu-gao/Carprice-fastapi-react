@@ -1,0 +1,296 @@
+import json
+import logging
+import os
+from collections.abc import Generator
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from openai import APIStatusError
+
+from app.mcp.tools import run_mcp_tools
+from app.providers.registry import candidate_providers, normalize_provider, stream_chat
+from app.query_rewrite import resolve_question
+from app.schemas import ChatRequest, ChatSessionCreate
+from app.security.jwt import get_current_user_from_jwt
+from app.storage.chat_db import (
+    add_message,
+    create_session,
+    delete_session,
+    get_session,
+    list_messages,
+    list_sessions,
+    touch_session,
+    update_session_title,
+)
+from app.storage.rag_store import retrieve
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+CHAT_HISTORY_MAX_MESSAGES = int(os.getenv("CHAT_HISTORY_MAX_MESSAGES", "16"))
+CHAT_HISTORY_MAX_CHARS = int(os.getenv("CHAT_HISTORY_MAX_CHARS", "6000"))
+RAG_MAX_CONTEXT_CHARS = int(os.getenv("RAG_MAX_CONTEXT_CHARS", "3000"))
+
+BASE_SYSTEM_PROMPT = "请使用简洁中文纯文本回答，不要使用 Markdown 标题、星号加粗、代码块或表格。"
+
+RAG_SYSTEM_PROMPT = (
+    "你正在执行基于用户上传资料的RAG问答。"
+    "只能依据下方提供的资料回答；当资料中有明确答案时，必须直接回答，并尽量说明来源文件名；"
+    "不要泛化为法律或隐私说教，不要拒答。"
+    "仅在资料中确实找不到答案时，才直接说明“资料中未找到”，不要编造。"
+)
+
+
+def _sse(payload: dict[str, object]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _format_stream_error(exc: Exception, provider: str) -> str:
+    if isinstance(exc, APIStatusError):
+        body = getattr(exc, "body", None)
+        status = getattr(exc, "status_code", None)
+        details = ""
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict):
+                details = str(err.get("message") or "")
+        text = details or str(exc)
+        if status in (401, 403) or "Authentication Fails" in text or "invalid_api_key" in text:
+            return f"{provider} API Key 无效或未配置，请检查 .env 中的 Key。"
+        if status == 402 or "Insufficient Balance" in text:
+            return f"{provider} 余额不足（Insufficient Balance），请充值或切换到其他模型。"
+        return f"{provider} 服务调用失败（HTTP {status or 'unknown'}）：{text}"
+    return str(exc)
+
+
+def _summarize_title(question: str, max_len: int = 20) -> str:
+    text = (question or "").replace("\n", " ").strip()
+    if not text:
+        return "新对话"
+    return text[:max_len]
+
+
+def _trim_history(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """只保留最近若干条消息，并限制总字符数，避免长对话把小模型上下文挤爆。"""
+    selected: list[dict[str, object]] = []
+    total_chars = 0
+    for row in reversed(rows):
+        content = str(row.get("content") or "")
+        if selected and (
+            len(selected) >= CHAT_HISTORY_MAX_MESSAGES
+            or total_chars + len(content) > CHAT_HISTORY_MAX_CHARS
+        ):
+            break
+        selected.append(row)
+        total_chars += len(content)
+    selected.reverse()
+    return selected
+
+
+def _build_rag_context(chunks: list[dict[str, object]]) -> str:
+    parts: list[str] = []
+    total = 0
+    for idx, chunk in enumerate(chunks, start=1):
+        piece = f"[资料{idx} | 来源: {chunk.get('filename', 'unknown')}]\n{chunk.get('content', '')}"
+        if parts and total + len(piece) > RAG_MAX_CONTEXT_CHARS:
+            break
+        parts.append(piece)
+        total += len(piece)
+    return "\n\n".join(parts)
+
+
+@router.get("/ai/chat/sessions")
+def get_chat_sessions(user: dict[str, int | str | None] = Depends(get_current_user_from_jwt)):
+    return list_sessions(str(user["user_id"]))
+
+
+@router.post("/ai/chat/sessions")
+def create_chat_session(
+    body: ChatSessionCreate,
+    user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
+):
+    title = (body.title or "新对话").strip() or "新对话"
+    return create_session(str(user["user_id"]), title)
+
+
+@router.get("/ai/chat/sessions/{session_id}/messages")
+def get_chat_messages(
+    session_id: str,
+    user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
+):
+    rows = list_messages(str(user["user_id"]), session_id)
+    for row in rows:
+        if row.get("role") == "assistant":
+            row["role"] = "ai"
+    return rows
+
+
+@router.delete("/ai/chat/sessions/{session_id}")
+def delete_chat_session(
+    session_id: str,
+    user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
+):
+    delete_session(str(user["user_id"]), session_id)
+    return {"ok": True}
+
+
+@router.post("/ai/chat/stream")
+def chat_stream(
+    req: ChatRequest,
+    user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
+):
+    if not req.question.strip():
+        raise HTTPException(status_code=400, detail="question required")
+
+    user_id = str(user["user_id"])
+    session_id = req.session_id
+
+    if session_id:
+        session = get_session(user_id, session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="session not found")
+    else:
+        session = create_session(user_id, req.question[:20].strip() or "新对话")
+        session_id = session["id"]
+
+    existing_messages = list_messages(user_id, session_id)
+    add_message(session_id, "user", req.question)
+
+    # 如果是“新建”后第一条消息，自动把标题替换为首句摘要
+    if session_id and session and session.get("title") == "新对话" and len(existing_messages) == 0:
+        update_session_title(user_id, session_id, _summarize_title(req.question))
+
+    touch_session(user_id, session_id)
+
+    history_rows = _trim_history(list_messages(user_id, session_id))
+    conversation: list[dict[str, str]] = []
+    for item in history_rows:
+        role = "assistant" if item["role"] == "ai" else str(item["role"])
+        conversation.append({"role": role, "content": str(item["content"])})
+
+    provider = normalize_provider(req.provider)
+
+    # 有些本地推理服务的聊天模板只允许“唯一一条 system 消息且在开头”，所以这里统一合并
+    system_sections: list[str] = [BASE_SYSTEM_PROMPT]
+
+    # 指代消解：把“这个车”“它呢”改写成带具体车型的独立问题，供 MCP 和 RAG 使用
+    resolved_question = resolve_question(req.question, existing_messages, provider)
+    if resolved_question.strip() and resolved_question.strip() != req.question.strip():
+        system_sections.append(
+            f"[指代解析] 用户最新问题中的模糊指代可理解为：{resolved_question}"
+        )
+
+    mcp_context = ""
+    if req.mcp_enabled:
+        try:
+            mcp_context = run_mcp_tools(resolved_question)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("MCP 查询失败: %s", exc)
+            mcp_context = ""
+        if mcp_context:
+            system_sections.append(
+                "[MCP 数据库查询结果]\n"
+                f"{mcp_context}\n"
+                "请严格基于以上查询结果回答；如果未找到，请如实说明，并给出可以尝试的品牌或车系，不要编造数据。"
+            )
+
+    if req.rag_enabled:
+        try:
+            chunks = retrieve(resolved_question, top_k=5)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("RAG 检索失败: %s", exc)
+            chunks = []
+        context = _build_rag_context(chunks)
+        if context:
+            system_sections.append(RAG_SYSTEM_PROMPT)
+            system_sections.append(
+                f"以下是检索到的资料，请优先并严格基于它回答：\n\n{context}"
+            )
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": "\n\n".join(system_sections)},
+        *conversation,
+    ]
+
+    def event_generator() -> Generator[str, None, None]:
+        candidates = candidate_providers(provider)
+        first_error: Exception | None = None
+
+        for idx, current in enumerate(candidates):
+            is_last = idx == len(candidates) - 1
+            queued: dict[str, object] = {
+                "status": "queued",
+                "progress": 5,
+                "provider": current,
+                "session_id": session_id,
+            }
+            if idx > 0:
+                queued["fallback"] = True
+            yield _sse(queued)
+
+            full_text = ""
+            last_progress = 10
+            chunk_count = 0
+            try:
+                for chunk in stream_chat(current, messages):
+                    if not chunk:
+                        continue
+                    full_text += chunk
+                    chunk_count += 1
+                    estimated = min(95, 12 + chunk_count * 2 + len(full_text) // 80)
+                    if estimated > last_progress:
+                        last_progress = estimated
+                    payload: dict[str, object] = {
+                        "delta": chunk,
+                        "status": "streaming",
+                        "progress": last_progress,
+                        "provider": current,
+                        "session_id": session_id,
+                    }
+                    if idx > 0:
+                        payload["fallback"] = True
+                    yield _sse(payload)
+
+                if not full_text.strip():
+                    raise RuntimeError("模型未返回有效内容")
+
+                add_message(session_id, "assistant", full_text)
+                touch_session(user_id, session_id)
+                completed: dict[str, object] = {
+                    "status": "completed",
+                    "progress": 100,
+                    "provider": current,
+                    "session_id": session_id,
+                }
+                if idx > 0:
+                    completed["fallback"] = True
+                yield _sse(completed)
+                yield "data: [DONE]\n\n"
+                return
+            except Exception as exc:  # noqa: BLE001
+                # 还没输出任何内容就失败时，自动切到兜底模型；已经输出一半则不再切换，避免答案拼串
+                if not full_text and not is_last:
+                    first_error = first_error or exc
+                    logger.warning(
+                        "chat_stream provider=%s 调用失败，切换兜底 %s: %s",
+                        current,
+                        candidates[idx + 1],
+                        exc,
+                    )
+                    continue
+
+                user_msg = _format_stream_error(exc, current)
+                if first_error is not None:
+                    user_msg = (
+                        f"主模型 {provider} 调用失败（{_format_stream_error(first_error, provider)}）；"
+                        f"兜底 {current} 也失败：{user_msg}"
+                    )
+                logger.warning("chat_stream failed provider=%s err=%s", current, user_msg)
+                yield _sse({"error": user_msg, "status": "error", "session_id": session_id})
+                return
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+    )

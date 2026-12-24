@@ -1,0 +1,26 @@
+import requests
+
+from conftest import API, AI, BASE_URL
+
+
+def test_frontend_served():
+    r = requests.get(BASE_URL + "/", timeout=10)
+    assert r.status_code == 200
+    assert "<div id=\"root\"" in r.text or "<html" in r.text.lower()
+
+
+def test_backend_openapi():
+    r = requests.get(f"{API}/openapi.json", timeout=10)
+    assert r.status_code == 200
+    data = r.json()
+    assert "paths" in data
+    for path in ["/auth/login", "/predict", "/forum/posts", "/admin/users", "/buyer/purchase-intents"]:
+        assert path in data["paths"], f"missing route {path}"
+
+
+def test_ai_debug_config():
+    r = requests.get(f"{AI}/debug/config", timeout=10)
+    assert r.status_code == 200
+    data = r.json()
+    assert "deepseek" in data
+    assert data["deepseek"].get("base_url")
