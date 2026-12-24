@@ -53,6 +53,11 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _normalize_point_id(value: object) -> str:
+    """Qdrant 会把 32 位 hex UUID 规范化成带连字符的 UUID，比较前统一成无连字符小写 hex。"""
+    return str(value).replace("-", "").lower()
+
+
 def _get_conn() -> sqlite3.Connection:
     RAG_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -348,6 +353,8 @@ def delete_doc(doc_id: str) -> None:
             (doc_id,),
         ).fetchone()
         upload_path = str(row["upload_path"]) if row and row["upload_path"] else ""
+        # 显式删除 chunks：SQLite 连接默认不一定开启 foreign_keys，不能依赖 ON DELETE CASCADE
+        conn.execute("DELETE FROM rag_chunks WHERE doc_id = ?", (doc_id,))
         conn.execute("DELETE FROM rag_docs WHERE id = ?", (doc_id,))
         conn.commit()
     finally:
@@ -469,7 +476,7 @@ def retrieve(query: str, top_k: int = 5) -> list[RagHit]:
             qdrant, q_vec, max(RAG_VECTOR_CANDIDATES, top_k * 4)
         )
         for rank, item in enumerate(results, start=1):
-            point_id = str(item.id)
+            point_id = _normalize_point_id(item.id)
             if point_id not in doc_map:
                 continue
             vector_rank[point_id] = rank

@@ -125,5 +125,8 @@ def test_rag_upload_search_delete(buyer_token, marker):
             hits = hits.get("results") or hits.get("chunks") or []
         assert hits, f"rag search returned no hits: {search.text[:300]}"
         assert any(marker in str(h.get("content", "")) for h in hits)
+        assert any(float(h.get("vector_score") or 0) > 0 for h in hits), (
+            f"no vector hits (UUID normalization regression?): {search.text[:500]}"
+        )
     finally:
         requests.delete(f"{AI}/rag/docs/{doc_id}", headers=auth(buyer_token), timeout=10)

@@ -31,8 +31,14 @@ const RegisterPage: React.FC = () => {
         return;
       }
       setSendingCode(true);
-      await api.post("/auth/email/code", { email });
-      message.success("验证码已发送，请查收邮箱");
+      const res = await api.post("/auth/email/code", { email });
+      const debugCode = res.data?.debug_code;
+      if (debugCode) {
+        form.setFieldValue("code", debugCode);
+        message.success(`开发模式验证码已自动填入：${debugCode}`);
+      } else {
+        message.success(res.data?.message || "验证码已发送，请查收邮箱");
+      }
       setCountdown(60);
       const timer = setInterval(() => {
         setCountdown((c) => {

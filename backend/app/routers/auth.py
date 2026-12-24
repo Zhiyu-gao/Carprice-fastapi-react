@@ -1,5 +1,6 @@
 # app/routers/auth.py
 import json
+import logging
 import os
 import secrets
 from urllib.parse import urlencode
@@ -24,9 +25,10 @@ from app.schemas import (
 )
 from app.services.auth_service import authenticate_user, create_login_token
 from app.services.auth_service import register_user as register_user_svc
-from app.utils.aliyun_email import send_email_code
+from app.utils.aliyun_email import is_email_configured, send_email_code
 from app.utils.email_store import generate_and_store_code, verify_code
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # 用于从 Authorization 头里抽 token
@@ -122,8 +124,8 @@ def login(
 def get_wechat_login_url(state: str = Query(default="")):
     if not WECHAT_APP_ID or not WECHAT_REDIRECT_URI:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="微信登录未配置，请设置 WECHAT_APP_ID 和 WECHAT_REDIRECT_URI",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="微信登录未配置，当前仅支持账号密码或邮箱验证码登录",
         )
     wx_state = (state or secrets.token_urlsafe(16))[:64]
     query = urlencode(
@@ -147,8 +149,8 @@ def wechat_callback(
 ):
     if not WECHAT_APP_ID or not WECHAT_APP_SECRET or not WECHAT_REDIRECT_URI:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="微信登录未配置，请设置 WECHAT_APP_ID/WECHAT_APP_SECRET/WECHAT_REDIRECT_URI",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="微信登录未配置，当前仅支持账号密码或邮箱验证码登录",
         )
 
     token_url = (
@@ -261,9 +263,33 @@ def wechat_callback(
 
 @router.post("/email/code")
 def send_email_code_api(data: EmailCodeRequest):
-    code = generate_and_store_code(str(data.email))
-    send_email_code(str(data.email), code)
-    return {"message": "验证码已发送，请查收邮箱"}
+    email = str(data.email)
+    if is_email_configured():
+        code = generate_and_store_code(email)
+        try:
+            send_email_code(email, code)
+        except RuntimeError as exc:
+            logger.exception("发送邮箱验证码失败: %s", email)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        return {"message": "验证码已发送，请查收邮箱"}
+
+    dev_mode = (os.getenv("EMAIL_DEV_MODE") or "").strip().lower() in {"1", "true", "yes", "on"}
+    if dev_mode:
+        # 未配置阿里云邮件时，演示/开发模式直接把验证码返回给前端并写入日志。
+        code = generate_and_store_code(email)
+        logger.info("EMAIL_DEV_MODE 验证码已生成: %s -> %s", email, code)
+        return {
+            "message": f"开发模式验证码：{code}（未配置邮件服务，验证码直接显示）",
+            "debug_code": code,
+        }
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="邮件服务未配置，请联系管理员配置阿里云邮件服务，或设置 EMAIL_DEV_MODE=true 开启开发模式",
+    )
 
 
 @router.post("/email/code-login", response_model=Token)
