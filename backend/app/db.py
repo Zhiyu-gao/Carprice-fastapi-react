@@ -85,6 +85,8 @@ def _get_session_factory(target: str) -> sessionmaker:
             _build_db_url(conf),
             echo=SQL_ECHO,
             future=True,
+            pool_pre_ping=True,
+            pool_recycle=1800,
         )
         _session_factories[t] = sessionmaker(
             autocommit=False,
@@ -100,6 +102,8 @@ engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     echo=SQL_ECHO,
     future=True,
+    pool_pre_ping=True,
+    pool_recycle=1800,
 )
 
 SessionLocal = _get_session_factory("local")

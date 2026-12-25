@@ -90,8 +90,6 @@ services:
         condition: service_healthy
       mongo:
         condition: service_healthy
-      clickhouse:
-        condition: service_healthy
     env_file:
       - ./backend/.env
     environment:
@@ -167,9 +165,12 @@ services:
       timeout: 8s
       retries: 8
 
+  # 分析型数据库：默认不随主栈启动（当前没有爬虫业务数据，避免空转占用 ~540MiB 内存和 CPU）。
+  # 需要时手动启用：docker compose --profile analytics up -d clickhouse
   clickhouse:
     image: clickhouse/clickhouse-server:latest
     container_name: vehicle_clickhouse
+    profiles: ["analytics"]
     restart: always
     ports:
       - "8123:8123"
