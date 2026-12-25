@@ -37,6 +37,13 @@ const { useBreakpoint } = Grid;
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 const WECHAT_LOGIN_ENABLED = import.meta.env.VITE_WECHAT_LOGIN_ENABLED === "true";
 
+const DEMO_PASSWORD = "Aa451145473";
+const DEMO_ACCOUNTS = [
+  { label: "管理员", email: "admin@nrydawang.shop" },
+  { label: "买家", email: "buyer@nrydawang.shop" },
+  { label: "卖家", email: "seller@nrydawang.shop" },
+];
+
 interface LoginFormValues {
   account?: string;
   email?: string;
@@ -95,6 +102,13 @@ const LandingPage: React.FC = () => {
       navigate(AFTER_LOGIN_REDIRECT, { replace: true });
     }
   }, [location.search, navigate]);
+
+  useEffect(() => {
+    loginForm.setFieldsValue({
+      account: DEMO_ACCOUNTS[0].email,
+      password: DEMO_PASSWORD,
+    });
+  }, [loginForm]);
 
   // 发送验证码（登录）
   const sendLoginCode = async () => {
@@ -188,6 +202,25 @@ const LandingPage: React.FC = () => {
       navigate(AFTER_LOGIN_REDIRECT, { replace: true });
     } catch (err: unknown) {
       message.error(getErrorMessage(err, "登录失败"));
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async (email: string) => {
+    try {
+      setLoginLoading(true);
+      const formData = new URLSearchParams();
+      formData.append("username", email);
+      formData.append("password", DEMO_PASSWORD);
+      const res = await api.post("/auth/login", formData, {
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      });
+      setToken(res.data.access_token);
+      message.success(`已以 ${email} 登录`);
+      navigate(AFTER_LOGIN_REDIRECT, { replace: true });
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, "演示账号登录失败"));
     } finally {
       setLoginLoading(false);
     }
@@ -494,7 +527,36 @@ const LandingPage: React.FC = () => {
                       layout="vertical"
                       onFinish={onLoginFinish}
                       autoComplete="off"
+                      initialValues={{
+                        account: DEMO_ACCOUNTS[0].email,
+                        password: DEMO_PASSWORD,
+                      }}
                     >
+                      <div
+                        style={{
+                          marginBottom: 16,
+                          padding: "10px 12px",
+                          borderRadius: 8,
+                          background: "rgba(34,211,238,0.08)",
+                          border: "1px solid rgba(34,211,238,0.25)",
+                        }}
+                      >
+                        <Text style={{ color: "#67e8f9", fontSize: 13 }}>
+                          面试演示账号（已预填管理员，密码 {DEMO_PASSWORD}）
+                        </Text>
+                        <Space wrap size={8} style={{ marginTop: 8 }}>
+                          {DEMO_ACCOUNTS.map((account) => (
+                            <Button
+                              key={account.email}
+                              size="small"
+                              loading={loginLoading}
+                              onClick={() => handleDemoLogin(account.email)}
+                            >
+                              {account.label}一键登录
+                            </Button>
+                          ))}
+                        </Space>
+                      </div>
                       {loginMode === "password" ? (
                         <Form.Item
                           label={<Text style={{ color: "#94A3B8" }}>账号（用户名或邮箱）</Text>}
@@ -624,6 +686,13 @@ const LandingPage: React.FC = () => {
                             ? "使用邮箱验证码登录"
                             : "使用密码登录"}
                         </Button>
+                        <Button
+                          type="link"
+                          onClick={() => setActiveTab("register")}
+                          style={{ color: "#f97316" }}
+                        >
+                          没有账号？去注册
+                        </Button>
                       </div>
                     </Form>
                   ),
@@ -637,6 +706,19 @@ const LandingPage: React.FC = () => {
                       layout="vertical"
                       onFinish={onRegisterFinish}
                     >
+                      <div
+                        style={{
+                          marginBottom: 14,
+                          padding: "8px 12px",
+                          borderRadius: 8,
+                          background: "rgba(249,115,22,0.08)",
+                          border: "1px solid rgba(249,115,22,0.25)",
+                          color: "#fdba74",
+                          fontSize: 13,
+                        }}
+                      >
+                        注册新账号：填写邮箱后点“获取验证码”，开发环境会自动填入验证码。
+                      </div>
                       <Form.Item
                         label={<Text style={{ color: "#94A3B8" }}>邮箱</Text>}
                         name="email"
