@@ -20,6 +20,13 @@ interface LoginFormValues {
   code?: string;
 }
 
+const DEMO_PASSWORD = "Aa451145473";
+const DEMO_ACCOUNTS = [
+  { label: "管理员", email: "admin@nrydawang.shop", hint: "后台监控 / 用户管理" },
+  { label: "买家", email: "buyer@nrydawang.shop", hint: "看车 / 购车意向 / AI 知识库" },
+  { label: "卖家", email: "seller@nrydawang.shop", hint: "车源 / 私信" },
+];
+
 const LoginPage: React.FC = () => {
   const [form] = Form.useForm<LoginFormValues>();
 
@@ -66,6 +73,32 @@ const LoginPage: React.FC = () => {
       message.error(getErrorMessage(err, "发送验证码失败"));
     } finally {
       setSendingCode(false);
+    }
+  };
+
+  // ======================
+  // 演示账号一键登录
+  // ======================
+  const quickLogin = async (account: (typeof DEMO_ACCOUNTS)[number]) => {
+    try {
+      setLoading(true);
+      setMode("password");
+      form.setFieldsValue({ email: account.email, password: DEMO_PASSWORD });
+
+      const formData = new URLSearchParams();
+      formData.append("username", account.email);
+      formData.append("password", DEMO_PASSWORD);
+      const res = await api.post("/auth/login", formData, {
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      });
+      const { access_token } = res.data;
+      setToken(access_token);
+      message.success(`已以${account.label}身份登录`);
+      navigate(AFTER_LOGIN_REDIRECT, { replace: true });
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, "演示账号登录失败"));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -120,15 +153,46 @@ const LoginPage: React.FC = () => {
       }}
     >
       <Card style={{ width: 420, borderRadius: 18 }}>
-        <Title level={3} style={{ textAlign: "center", marginBottom: 24 }}>
+        <Title level={3} style={{ textAlign: "center", marginBottom: 8 }}>
           车辆智能平台 · 登录
         </Title>
+        <Text type="secondary" style={{ display: "block", textAlign: "center", marginBottom: 16 }}>
+          面试演示账号（密码均为 {DEMO_PASSWORD}）
+        </Text>
+
+        <div
+          style={{
+            marginBottom: 18,
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: "#f0f7ff",
+            border: "1px solid #d7e9ff",
+          }}
+        >
+          <div style={{ fontSize: 12, color: "#4b6b95", marginBottom: 8, lineHeight: 1.6 }}>
+            默认已填入管理员账号，可直接点击“登录”；也可以一键切换角色体验：
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {DEMO_ACCOUNTS.map((account) => (
+              <Button
+                key={account.email}
+                size="small"
+                disabled={loading}
+                title={account.hint}
+                onClick={() => quickLogin(account)}
+              >
+                {account.label}一键体验
+              </Button>
+            ))}
+          </div>
+        </div>
 
         <Form
           form={form}
           layout="vertical"
           onFinish={onFinish}
           autoComplete="off"
+          initialValues={{ email: "admin@nrydawang.shop", password: DEMO_PASSWORD }}
         >
           {/* 邮箱 */}
           <Form.Item
