@@ -24,3 +24,10 @@ def test_ai_debug_config():
     data = r.json()
     assert "deepseek" in data
     assert data["deepseek"].get("base_url")
+
+def test_china_map_is_self_hosted():
+    r = requests.get(BASE_URL + "/data/china.json", timeout=10)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["type"] == "FeatureCollection"
+    assert len(data["features"]) >= 30
