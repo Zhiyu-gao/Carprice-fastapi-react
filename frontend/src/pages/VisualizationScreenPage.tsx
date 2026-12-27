@@ -162,7 +162,7 @@ export default function VisualizationScreenPage() {
   useEffect(() => {
     const registerChinaMap = async () => {
       try {
-        const res = await fetch("https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json");
+        const res = await fetch("/data/china.json");
         const geoJson = (await res.json()) as Record<string, unknown>;
         echarts.registerMap("china", geoJson as never);
         setMapReady(true);

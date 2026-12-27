@@ -34,3 +34,7 @@ __pycache__/
 remotion/public/
 
 .env
+
+# Public frontend assets are source, not crawler datasets.
+!frontend/public/data/
+!frontend/public/data/**
