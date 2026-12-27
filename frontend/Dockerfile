@@ -1,5 +1,5 @@
 # 1. Build Stage
-FROM node:18 AS build
+FROM docker.m.daocloud.io/library/node:20 AS build
 
 WORKDIR /app
 COPY package*.json ./
