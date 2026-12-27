@@ -1,7 +1,4 @@
 from app.deps import get_current_user
-from fastapi import APIRouter, HTTPException, Query, Depends
-from pydantic import BaseModel, Field
-
 from app.services.cookie_pool_service import get_cookie_pool_stats
 from app.services.crawl_task_service import (
     cancel_task,
@@ -11,6 +8,8 @@ from app.services.crawl_task_service import (
     read_task_log,
     start_task,
 )
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/crawl-tasks", tags=["crawl"], dependencies=[Depends(get_current_user)])
 

@@ -1,10 +1,4 @@
-from app.deps import get_current_user
 import re
-
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import flag_modified
 
 from app import models
 from app.db import get_db
@@ -14,6 +8,7 @@ from app.db_mongo import (
     prepare_mongo_indexes,
     utc_now,
 )
+from app.deps import get_current_user
 from app.routers.train_car import (
     LOW_CONFIDENCE_THRESHOLD,
     _brand_from_text,
@@ -21,6 +16,10 @@ from app.routers.train_car import (
     _is_unknown_brand,
 )
 from app.schemas.crawl_vehicle import CrawlVehicleOut, CrawlVehicleUpdate
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 router = APIRouter(prefix="/crawl-cars", tags=["crawl"], dependencies=[Depends(get_current_user)])
 

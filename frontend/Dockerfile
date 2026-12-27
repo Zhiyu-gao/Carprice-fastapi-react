@@ -3,7 +3,7 @@ FROM node:18 AS build
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci --registry=https://registry.npmmirror.com --no-audit --no-fund
 
 COPY . .
 RUN npm run build

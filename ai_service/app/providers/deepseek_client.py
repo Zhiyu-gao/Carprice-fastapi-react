@@ -1,8 +1,7 @@
 from collections.abc import Iterator
 
-from openai import OpenAI
-
 from app.config import DEEPSEEK_CONFIG
+from openai import OpenAI
 
 ChatMessage = dict[str, str]
 

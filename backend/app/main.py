@@ -3,12 +3,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from prometheus_fastapi_instrumentator import Instrumentator
-from sqlalchemy.orm import Session
-
 from app import models
 from app.db import get_db
 from app.routers import (
@@ -29,6 +23,11 @@ from app.routers import (
 from app.routers.auth import get_current_user
 from app.schemas import PasswordUpdate, UserOut, UserUpdate
 from app.services.user_service import change_password, update_profile
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+from sqlalchemy.orm import Session
 
 app = FastAPI(title="Vehicle Price API")
 Instrumentator().instrument(app).expose(app, endpoint="/metrics")

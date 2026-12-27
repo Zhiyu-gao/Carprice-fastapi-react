@@ -1,6 +1,5 @@
-from sqlalchemy import Column, DateTime, Integer, String, func
-
 from app.db import Base
+from sqlalchemy import Column, DateTime, Integer, String, func
 
 
 class User(Base):

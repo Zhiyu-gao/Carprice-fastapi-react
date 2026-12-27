@@ -1,9 +1,8 @@
 from collections.abc import Iterator
 from typing import Any
 
-from openai import OpenAI
-
 from app.config import LOCAL_CONFIG, LOCAL_DISABLE_THINKING
+from openai import OpenAI
 
 ChatMessage = dict[str, str]
 

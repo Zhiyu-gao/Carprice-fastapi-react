@@ -1,11 +1,10 @@
 # app/deps.py
+from app import models
+from app.core.security import decode_access_token
 from app.db import get_db
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
-
-from app import models
-from app.core.security import decode_access_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")  # 登录接口地址
 

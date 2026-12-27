@@ -6,7 +6,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-
 DATA_DIR = Path(os.getenv("DATA_DIR", "data")).resolve()
 DEFAULT_COOKIE_POOL_DIR = DATA_DIR / "crawl" / "cookie_pool"
 EXPIRED_DIR_NAME = "_expired"

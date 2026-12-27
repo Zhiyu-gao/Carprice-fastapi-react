@@ -1,10 +1,9 @@
 from io import BytesIO
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from pydantic import BaseModel
-
 from app.security.jwt import get_current_user_from_jwt
 from app.storage.rag_store import delete_doc, list_docs, retrieve, save_document, save_upload_file
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel
 
 router = APIRouter()
 

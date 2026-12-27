@@ -3,15 +3,14 @@ from dotenv import load_dotenv
 # Load .env as early as possible for config-dependent imports.
 load_dotenv()
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from prometheus_fastapi_instrumentator import Instrumentator
-
 from app.chat import router as chat_router
 from app.config import DEEPSEEK_CONFIG, KIMI_CONFIG, LOCAL_CONFIG, QWEN_CONFIG
 from app.price_analysis_service import analyze_price_with_ai
 from app.rag import router as rag_router
 from app.schemas import AiProvider, PriceAnalysisRequest, PriceAnalysisResponse
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 CORS_ORIGINS = [
     "http://localhost:5173",

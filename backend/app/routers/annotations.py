@@ -1,12 +1,11 @@
-from app.deps import get_current_user
 # app/routers/annotations.py
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
-
 from app.db import get_db
+from app.deps import get_current_user
 from app.models.car import TrainCar
 from app.models.crawl_car import CrawlCar
 from app.schemas import CarAnnotationCreate
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
 
 
 def _pick_info_value(info: dict | None, keys: list[str]) -> str | None:

@@ -3,10 +3,6 @@ import logging
 import os
 from collections.abc import Generator
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
-from openai import APIStatusError
-
 from app.mcp.tools import run_mcp_tools
 from app.providers.registry import candidate_providers, normalize_provider, stream_chat
 from app.query_rewrite import resolve_question
@@ -23,6 +19,9 @@ from app.storage.chat_db import (
     update_session_title,
 )
 from app.storage.rag_store import retrieve
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from openai import APIStatusError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

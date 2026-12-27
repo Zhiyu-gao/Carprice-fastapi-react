@@ -1,7 +1,6 @@
 from app.deps import get_current_user
-from fastapi import APIRouter, HTTPException, Query, Depends
-
 from app.train import get_training_dataset, train_and_save
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 router = APIRouter(prefix="/model-training", tags=["model-training"], dependencies=[Depends(get_current_user)])
 

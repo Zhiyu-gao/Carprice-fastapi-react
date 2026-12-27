@@ -1,11 +1,10 @@
-from app.deps import get_current_user
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
-
 from app import models
 from app.db import get_db
 from app.db_mongo import get_vehicle_params_collection, prepare_mongo_indexes
+from app.deps import get_current_user
 from app.services.train_car_service import list_train_cars as list_train_cars_svc
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/train-cars", tags=["train"], dependencies=[Depends(get_current_user)])
 

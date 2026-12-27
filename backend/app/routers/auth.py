@@ -6,12 +6,6 @@ import secrets
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import RedirectResponse
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from jose import JWTError, jwt  # 新增
-from sqlalchemy.orm import Session
-
 from app import models
 from app.core.security import ALGORITHM, SECRET_KEY, get_password_hash
 from app.db import get_db
@@ -27,6 +21,11 @@ from app.services.auth_service import authenticate_user, create_login_token
 from app.services.auth_service import register_user as register_user_svc
 from app.utils.aliyun_email import is_email_configured, send_email_code
 from app.utils.email_store import generate_and_store_code, verify_code
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from jose import JWTError, jwt  # 新增
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])

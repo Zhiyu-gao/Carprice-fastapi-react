@@ -1,16 +1,15 @@
 from typing import Any
 
-from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
-from pymongo.errors import DuplicateKeyError, PyMongoError
-from sqlalchemy.orm import Session
-
 from app import models
 from app.core.redis_lock import LockBackendError, LockBusyError, redis_lock
 from app.db import get_db
 from app.db_mongo import get_purchase_collection, prepare_mongo_indexes, utc_now
 from app.routers.auth import get_current_user
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/buyer", tags=["buyer"])
 

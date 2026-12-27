@@ -1,7 +1,5 @@
 from datetime import timedelta
 
-from sqlalchemy.orm import Session
-
 from app import models
 from app.core.security import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -9,6 +7,7 @@ from app.core.security import (
     get_password_hash,
     verify_password,
 )
+from sqlalchemy.orm import Session
 
 
 def register_user(

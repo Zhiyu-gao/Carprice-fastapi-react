@@ -23,17 +23,16 @@ from typing import Callable
 from urllib.parse import urljoin
 
 import requests
-from playwright.sync_api import sync_playwright
-
 from app.db import get_session_by_target
-from app.services.crawl_car_service import save_crawl_car
 from app.services.cookie_pool_service import (
     DEFAULT_COOKIE_POOL_DIR,
     choose_cookie_from_pool,
     get_cookie_pool_stats,
     mark_cookie_expired,
 )
+from app.services.crawl_car_service import save_crawl_car
 from app.storage.local import save_image_local
+from playwright.sync_api import sync_playwright
 
 # =========================
 # 配置区

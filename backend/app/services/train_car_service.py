@@ -1,6 +1,5 @@
-from sqlalchemy.orm import Session
-
 from app import models
+from sqlalchemy.orm import Session
 
 
 def list_train_cars(db: Session, *, page: int, page_size: int):

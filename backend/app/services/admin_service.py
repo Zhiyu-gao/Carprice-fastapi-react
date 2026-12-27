@@ -1,7 +1,6 @@
 import psutil
-from sqlalchemy.orm import Session
-
 from app import models
+from sqlalchemy.orm import Session
 
 
 def list_users(db: Session, *, page: int, page_size: int):

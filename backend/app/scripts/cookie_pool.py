@@ -12,7 +12,11 @@ sys.path.append(str(BASE_DIR))
 
 load_dotenv()
 
-from app.services.cookie_pool_service import DEFAULT_COOKIE_POOL_DIR, EXPIRED_DIR_NAME, get_cookie_pool_stats
+from app.services.cookie_pool_service import (
+    DEFAULT_COOKIE_POOL_DIR,
+    EXPIRED_DIR_NAME,
+    get_cookie_pool_stats,
+)
 
 DEFAULT_LOGIN_URL = "https://www.dongchedi.com/"
 

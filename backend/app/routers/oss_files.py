@@ -1,7 +1,6 @@
 from app.deps import get_current_user
-from fastapi import APIRouter, Query, Depends
-
 from app.storage.oss import sign_url
+from fastapi import APIRouter, Depends, Query
 
 router = APIRouter(prefix="/files", tags=["files"], dependencies=[Depends(get_current_user)])
 

@@ -1,6 +1,3 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
-
 from app import models
 from app.db import get_db
 from app.routers.auth import get_current_admin
@@ -8,6 +5,8 @@ from app.services.admin_service import list_users as list_users_svc
 from app.services.admin_service import metrics as metrics_svc
 from app.services.admin_service import overview as overview_svc
 from app.services.admin_service import set_user_active
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
