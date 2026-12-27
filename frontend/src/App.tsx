@@ -26,31 +26,29 @@ import {
   MenuUnfoldOutlined,
 } from "@ant-design/icons";
 
-import LandingPage from "./pages/LandingPage";
-import PredictPage from "./pages/PredictPage";
-import AccountPage from "./pages/AccountPage";
-import VisualizationPage from "./pages/VisualizationPage";
-import VisualizationScreenPage from "./pages/VisualizationScreenPage";
-import CrawlerTaskPage from "./pages/CrawlerTaskPage";
-import MetadataPage from "./pages/MetadataPage";
-import AiChatPage from "./pages/AiChatPage";
-import ProjectIntroPage from "./pages/ProjectIntroPage";
 import RequireAuth from "./auth/RequireAuth";
 import { clearToken } from "./auth/token";
 import { api } from "./api/client";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
-import BuyerPage from "./pages/BuyerPage";
-import AdminMonitorPage from "./pages/AdminMonitorPage";
-import AdminUsersPage from "./pages/AdminUsersPage";
-import ForumPage from "./pages/ForumPage";
-import ChatPage from "./pages/ChatPage";
-import AuthorPage from "./pages/AuthorPage";
-import SaasLandingPage from "./uiux-page/SaasLandingPage";
-import HealthcareDashboardPage from "./uiux-page/HealthcareDashboardPage";
-import PortfolioPage from "./uiux-page/PortfolioPage";
-import EcommerceMobilePage from "./uiux-page/EcommerceMobilePage";
-import FintechBankingPage from "./uiux-page/FintechBankingPage";
+// Route-level code splitting: the landing page no longer downloads every admin/chart page.
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PredictPage = lazy(() => import("./pages/PredictPage"));
+const AccountPage = lazy(() => import("./pages/AccountPage"));
+const VisualizationPage = lazy(() => import("./pages/VisualizationPage"));
+const VisualizationScreenPage = lazy(() => import("./pages/VisualizationScreenPage"));
+const CrawlerTaskPage = lazy(() => import("./pages/CrawlerTaskPage"));
+const MetadataPage = lazy(() => import("./pages/MetadataPage"));
+const AiChatPage = lazy(() => import("./pages/AiChatPage"));
+const ProjectIntroPage = lazy(() => import("./pages/ProjectIntroPage"));
+const BuyerPage = lazy(() => import("./pages/BuyerPage"));
+const AdminMonitorPage = lazy(() => import("./pages/AdminMonitorPage"));
+const AdminUsersPage = lazy(() => import("./pages/AdminUsersPage"));
+const ForumPage = lazy(() => import("./pages/ForumPage"));
+const ChatPage = lazy(() => import("./pages/ChatPage"));
+const AuthorPage = lazy(() => import("./pages/AuthorPage"));
+
+
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
@@ -425,14 +423,8 @@ function RequireRole({ allow, children }: { allow: string[]; children: React.Rea
 function App() {
   return (
     <BrowserRouter>
+      <Suspense fallback={<div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}><Spin size="large" /></div>}>
       <Routes>
-        {/* UI/UX ProMax 页面预览（无需登录） */}
-        <Route path="/ui/saas-landing" element={<SaasLandingPage />} />
-        <Route path="/ui/healthcare-dashboard" element={<HealthcareDashboardPage />} />
-        <Route path="/ui/portfolio" element={<PortfolioPage />} />
-        <Route path="/ui/ecommerce-mobile" element={<EcommerceMobilePage />} />
-        <Route path="/ui/fintech-banking" element={<FintechBankingPage />} />
-
         {/* 登录/注册/介绍合并页 */}
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/login" element={<LandingPage />} />
@@ -482,6 +474,7 @@ function App() {
         {/* 兜底 */}
         <Route path="*" element={<Navigate to="/landing" replace />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

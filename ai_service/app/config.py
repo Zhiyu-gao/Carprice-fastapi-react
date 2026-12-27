@@ -54,5 +54,7 @@ LOCAL_DISABLE_THINKING = _get_env("LOCAL_MODEL_DISABLE_THINKING", "true").strip(
 }
 
 # Must match backend JWT settings.
-SECRET_KEY = _get_env("SECRET_KEY", "CHANGE_ME_PLEASE")
+SECRET_KEY = _get_env("SECRET_KEY")
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY must be set to a random value of at least 32 characters")
 ALGORITHM = _get_env("ALGORITHM", "HS256")

@@ -10,8 +10,8 @@ from app.schemas import TokenData
 SECRET_KEY = os.environ.get("SECRET_KEY")
 ALGORITHM = os.environ.get("ALGORITHM", "HS256")
 
-if not SECRET_KEY:
-    raise RuntimeError("SECRET_KEY not set")
+if not SECRET_KEY or len(SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY must be set to a random value of at least 32 characters")
 
 
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 天

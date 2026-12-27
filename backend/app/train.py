@@ -3,6 +3,7 @@ import sys
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -435,7 +436,10 @@ def train_and_save():
     }
     model.metadata = metadata
 
-    joblib.dump(model.to_artifact(), MODEL_PATH)
+    temporary_path = MODEL_PATH.with_suffix(".tmp")
+    joblib.dump(model.to_artifact(), temporary_path)
+    temporary_path.replace(MODEL_PATH)
+    load_model.cache_clear()
     print(
         f"✅ saved: {MODEL_PATH}, samples={len(df)}, metrics={evaluation['metrics']}, models={list(model.models)}"
     )
@@ -454,6 +458,7 @@ def get_saved_model_metadata():
     return getattr(artifact, "metadata", {}) or {}
 
 
+@lru_cache(maxsize=1)
 def load_model():
     if not MODEL_PATH.exists():
         return train_and_save()
