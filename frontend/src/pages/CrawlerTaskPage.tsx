@@ -44,6 +44,36 @@ interface CookiePoolStats {
   invalid_files?: string[];
 }
 
+interface CookieHealthItem {
+  file: string;
+  updated_at: string;
+  age_hours: number;
+  cookie_count: number;
+  checked_at: string;
+  status: "valid" | "expired" | "invalid_format" | "error" | "blocked" | "unverified";
+  message: string;
+  http_status?: number | null;
+  final_url?: string | null;
+  body_bytes?: number | null;
+  expires_at?: string | null;
+  days_remaining?: number | null;
+  expiring_soon: boolean;
+  moved_to?: string | null;
+}
+
+interface CookiePoolHealth extends CookiePoolStats {
+  checked_at: string;
+  status: "empty" | "healthy" | "expiring_soon" | "invalid";
+  message: string;
+  valid_count: number;
+  failed_count: number;
+  expiring_soon_count: number;
+  expiring_days: number;
+  check_interval_hours: number;
+  next_check_at: string;
+  cookies: CookieHealthItem[];
+}
+
 type CityOption = { label: string; value: string };
 type CityGroup = { key: string; title: string; cities: string[] };
 type RawCityItem = { raw: string; norm: string; adcode: string };
@@ -104,6 +134,7 @@ export default function CrawlerTaskPage() {
   const [loading, setLoading] = useState(false);
   const [cookieStatsLoading, setCookieStatsLoading] = useState(false);
   const [cookiePoolStats, setCookiePoolStats] = useState<CookiePoolStats | null>(null);
+  const [cookieHealth, setCookieHealth] = useState<CookiePoolHealth | null>(null);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [logText, setLogText] = useState("");
   const [logTitle, setLogTitle] = useState("");
@@ -147,13 +178,20 @@ export default function CrawlerTaskPage() {
     }
   }, []);
 
-  const fetchCookiePoolStats = useCallback(async () => {
+  const fetchCookieHealth = useCallback(async (probe: boolean) => {
     setCookieStatsLoading(true);
     try {
-      const res = await api.get("/crawl-tasks/cookie-pool/status");
-      setCookiePoolStats(res.data || null);
+      const res = await api.get("/crawl-tasks/cookie-pool/health", {
+        params: { probe },
+        timeout: 30000,
+      });
+      const data = (res.data || null) as CookiePoolHealth | null;
+      setCookieHealth(data);
+      if (data) {
+        setCookiePoolStats(data);
+      }
     } catch (e: unknown) {
-      message.error(getErrorMessage(e, "获取 Cookie 池状态失败"));
+      message.error(getErrorMessage(e, "获取 Cookie 健康状态失败"));
     } finally {
       setCookieStatsLoading(false);
     }
@@ -161,12 +199,17 @@ export default function CrawlerTaskPage() {
 
   const refreshAll = useCallback(() => {
     void fetchTasks();
-    void fetchCookiePoolStats();
-  }, [fetchCookiePoolStats, fetchTasks]);
+    void fetchCookieHealth(false);
+  }, [fetchCookieHealth, fetchTasks]);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    void fetchTasks();
+    void fetchCookieHealth(true);
+    const timer = window.setInterval(() => {
+      void fetchCookieHealth(true);
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [fetchCookieHealth, fetchTasks]);
 
   useEffect(() => {
     const hasActiveTask = tasks.some((task) =>
@@ -386,6 +429,7 @@ export default function CrawlerTaskPage() {
         setLoginModalOpen(false);
         message.success(res.data.message || "懂车帝登录成功，Cookie 已保存到服务器");
         refreshAll();
+        void fetchCookieHealth(true);
       } else {
         const text = res.data?.message || "验证失败，请检查验证码";
         setLoginTip(text);
@@ -420,6 +464,7 @@ export default function CrawlerTaskPage() {
       const res = await api.post("/crawl-tasks/cookie-pool/import", { content: text });
       message.success(res.data?.message || "Cookie 导入成功");
       refreshAll();
+      void fetchCookieHealth(true);
       setLoginModalOpen(false);
     } catch (e: unknown) {
       message.error(getErrorMessage(e, "导入 Cookie 失败"));
@@ -565,8 +610,8 @@ export default function CrawlerTaskPage() {
           successCount += 1;
           setTasks((prev) => [startRes.data as CrawlerTask, ...prev.filter((t) => t.id !== taskId)]);
           refreshAll();
-        } catch {
-          failedCities.push(city.label);
+        } catch (e: unknown) {
+          failedCities.push(`${city.label}(${getErrorMessage(e, "启动失败")})`);
         }
       }
 
@@ -675,13 +720,89 @@ export default function CrawlerTaskPage() {
         </Col>
       </Row>
       {cookiePoolStats?.pool_dir && (
-        <div style={{ marginTop: -12, marginBottom: 24 }}>
+        <div
+          style={{
+            marginTop: -12,
+            marginBottom: 16,
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
           <Text style={{ color: "#64748b", fontSize: 12 }}>
             Cookie 池目录：{cookiePoolStats.pool_dir}
           </Text>
+          <Button
+            size="small"
+            icon={<ReloadOutlined />}
+            loading={cookieStatsLoading}
+            onClick={() => {
+              void fetchCookieHealth(true);
+            }}
+            style={{
+              background: "rgba(148, 163, 184, 0.1)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+              color: "#94a3b8",
+            }}
+          >
+            立即检测 Cookie
+          </Button>
+          {cookieHealth && (
+            <Text style={{ color: "#64748b", fontSize: 12 }}>
+              最近检测：{cookieHealth.checked_at}；后台每 {cookieHealth.check_interval_hours} 小时自动检测一次，下次约 {cookieHealth.next_check_at}
+            </Text>
+          )}
         </div>
       )}
-      {cookiePoolStats && cookiePoolStats.active_count === 0 && (
+      {cookieHealth?.cookies?.length ? (
+        <div
+          style={{
+            marginBottom: 16,
+            marginTop: -4,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          {cookieHealth.cookies.map((item) => {
+            const statusText =
+              item.status === "valid"
+                ? item.expiring_soon
+                  ? "即将过期"
+                  : "有效"
+                : item.status === "expired"
+                  ? "已过期"
+                  : item.status === "blocked"
+                    ? "被安全验证拦截"
+                    : item.status === "error"
+                      ? "检测异常"
+                      : "待确认";
+            const color =
+              item.status === "valid"
+                ? item.expiring_soon
+                  ? "#f59e0b"
+                  : "#10b981"
+                : item.status === "expired" ||
+                    item.status === "invalid_format" ||
+                    item.status === "error"
+                  ? "#ef4444"
+                  : "#f59e0b";
+            return (
+              <Text key={item.file} style={{ color, fontSize: 12 }}>
+                {item.file}：{statusText} · {item.message} · 文件更新于 {item.updated_at}
+                {item.expires_at
+                  ? ` · Cookie 过期时间 ${item.expires_at}`
+                  : " · 会话 Cookie（无固定过期时间）"}
+                {typeof item.days_remaining === "number"
+                  ? `（剩余 ${item.days_remaining} 天）`
+                  : ""}
+              </Text>
+            );
+          })}
+        </div>
+      ) : null}
+      {cookieHealth?.status === "empty" && (
         <Alert
           type="warning"
           showIcon
@@ -690,7 +811,7 @@ export default function CrawlerTaskPage() {
             background: "rgba(245, 158, 11, 0.12)",
             border: "1px solid rgba(245, 158, 11, 0.35)",
           }}
-          message={<Text style={{ color: "#fbbf24" }}>当前还没有可用的懂车帝登录 Cookie</Text>}
+          message={<Text style={{ color: "#fbbf24" }}>{cookieHealth.message}</Text>}
           description={
             <Text style={{ color: "#cbd5e1" }}>
               懂车帝二手车列表页需要登录后才能访问。点击右侧按钮，在本站输入手机号和验证码，服务器会自动打开懂车帝登录弹窗并保存 Cookie。
@@ -705,6 +826,61 @@ export default function CrawlerTaskPage() {
             >
               登录懂车帝
             </Button>
+          }
+        />
+      )}
+      {cookieHealth &&
+        (cookieHealth.status === "invalid" || cookieHealth.status === "expiring_soon") && (
+          <Alert
+            type={cookieHealth.status === "invalid" ? "error" : "warning"}
+            showIcon
+            style={{
+              marginBottom: 24,
+              background:
+                cookieHealth.status === "invalid"
+                  ? "rgba(239, 68, 68, 0.12)"
+                  : "rgba(245, 158, 11, 0.12)",
+              border:
+                cookieHealth.status === "invalid"
+                  ? "1px solid rgba(239, 68, 68, 0.35)"
+                  : "1px solid rgba(245, 158, 11, 0.35)",
+            }}
+            message={
+              <Text style={{ color: cookieHealth.status === "invalid" ? "#fca5a5" : "#fbbf24" }}>
+                {cookieHealth.message}
+              </Text>
+            }
+            description={
+              <Text style={{ color: "#cbd5e1" }}>
+                检测时间：{cookieHealth.checked_at}。失效 Cookie 会被自动移到 _expired 目录；请点击右侧重新登录，或导入新的 Cookie JSON 文件。
+              </Text>
+            }
+            action={
+              <Button
+                type="primary"
+                icon={<LoginOutlined />}
+                onClick={openDongchediLogin}
+                style={gradientButtonStyle}
+              >
+                重新登录
+              </Button>
+            }
+          />
+        )}
+      {cookieHealth?.status === "healthy" && (
+        <Alert
+          type="success"
+          showIcon
+          style={{
+            marginBottom: 24,
+            background: "rgba(16, 185, 129, 0.1)",
+            border: "1px solid rgba(16, 185, 129, 0.3)",
+          }}
+          message={<Text style={{ color: "#6ee7b7" }}>{cookieHealth.message}</Text>}
+          description={
+            <Text style={{ color: "#cbd5e1" }}>
+              最近检测：{cookieHealth.checked_at}。网页打开期间每 60 秒自动检测一次，后台每 {cookieHealth.check_interval_hours} 小时巡检一次，启动爬虫前也会再校验一次。
+            </Text>
           }
         />
       )}

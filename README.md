@@ -270,6 +270,16 @@ uv run python app/scripts/cookie_pool.py delete --name account1
 - 过期 Cookie 用 `delete` 删除，不要直接手改 JSON。
 - 如果懂车帝在发送验证码时要求滑块/安全验证，网页内会提示失败原因；此时可等风控解除后重试，或使用“导入 Cookie JSON 文件”备用入口。
 
+### Cookie 过期检测
+
+- 网页端“爬虫任务”页面打开时会自动用普通 `requests` 带 Cookie 请求懂车帝二手车列表页，检测每个 Cookie 是否仍然有效。
+- 页面停留期间每 60 秒自动检测一次，也可以点“立即检测 Cookie”手动触发。
+- 后端启动后会每 6 小时自动巡检一次（可用 `COOKIE_CHECK_INTERVAL_HOURS` 调整）。
+- Cookie 将在 `COOKIE_EXPIRING_SOON_DAYS`（默认 2 天）内过期时，页面显示“即将过期”提醒。
+- 检测确认失效（跳转 `login-required`、401/403、列表页返回 0 字节）时，会自动把 Cookie 移到 `cookie_pool/_expired/`，并在页面提示重新登录。
+- 启动爬虫前后端会再次检测；没有可用 Cookie 时直接返回错误，不再启动必然抓不到数据的任务。
+- 检测结果保存在 `backend/data/crawl/cookie_health.json`，巡检日志在 `backend/data/logs/cookie_health.log`。
+
 ## 买车意向与分布式锁
 
 买车入口会把用户意向写入 MongoDB 的 `purchase_intents` 集合。创建意向时使用 Redis 分布式锁，避免同一用户对同一车辆短时间重复提交。

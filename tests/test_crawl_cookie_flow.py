@@ -72,3 +72,21 @@ def test_cookie_pool_status_shape(admin_token):
     assert "active_count" in data
     assert "expired_count" in data
     assert "pool_dir" in data
+
+
+def test_cookie_pool_health_shape(admin_token):
+    r = requests.get(
+        f"{API}/crawl-tasks/cookie-pool/health",
+        params={"probe": "false"},
+        headers=auth(admin_token),
+        timeout=15,
+    )
+    assert r.status_code == 200, r.text[:200]
+    data = r.json()
+    assert data.get("status") in {"empty", "healthy", "expiring_soon", "invalid"}
+    assert "checked_at" in data
+    assert "valid_count" in data
+    assert "failed_count" in data
+    assert "expiring_soon_count" in data
+    assert "check_interval_hours" in data
+    assert isinstance(data.get("cookies"), list)

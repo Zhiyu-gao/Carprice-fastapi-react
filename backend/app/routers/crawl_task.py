@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.deps import get_current_user
+from app.services.cookie_health_service import check_cookie_pool, get_cookie_health
 from app.services.cookie_pool_service import get_cookie_pool_stats
 from app.services.crawl_task_service import (
     cancel_task,
@@ -65,6 +66,16 @@ def start_crawl_task(payload: StartTaskIn):
         raise HTTPException(status_code=400, detail="页码范围不合法")
     if not payload.write_local_db and not payload.write_cloud_db:
         raise HTTPException(status_code=400, detail="至少选择一个数据库写入目标")
+    if payload.use_cookie_pool:
+        health = check_cookie_pool(payload.cookie_pool_dir, move_expired=True)
+        if health.get("valid_count", 0) < 1:
+            raise HTTPException(
+                status_code=400,
+                detail=str(
+                    health.get("message")
+                    or "没有可用的懂车帝登录 Cookie，请先在页面登录懂车帝"
+                ),
+            )
     return start_task(
         city_code=payload.city_code,
         city_name=payload.city_name,
@@ -83,6 +94,14 @@ def start_crawl_task(payload: StartTaskIn):
 @router.get("/cookie-pool/status")
 def get_cookie_pool_status(cookie_pool_dir: str | None = Query(default=None)):
     return get_cookie_pool_stats(cookie_pool_dir)
+
+
+@router.get("/cookie-pool/health")
+def get_cookie_pool_health(
+    cookie_pool_dir: str | None = Query(default=None),
+    probe: bool = Query(default=True),
+):
+    return get_cookie_health(probe=probe, pool_dir=cookie_pool_dir)
 
 
 @router.post("/dongchedi-login/start")

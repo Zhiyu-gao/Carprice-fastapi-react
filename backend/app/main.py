@@ -1,4 +1,6 @@
 # app/main.py
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -22,6 +24,10 @@ from app.routers import (
 )
 from app.routers.auth import get_current_user
 from app.schemas import PasswordUpdate, UserOut, UserUpdate
+from app.services.cookie_health_service import (
+    start_cookie_health_scheduler,
+    stop_cookie_health_scheduler,
+)
 from app.services.user_service import change_password, update_profile
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,7 +35,17 @@ from fastapi.responses import FileResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy.orm import Session
 
-app = FastAPI(title="Vehicle Price API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    start_cookie_health_scheduler()
+    try:
+        yield
+    finally:
+        stop_cookie_health_scheduler()
+
+
+app = FastAPI(title="Vehicle Price API", lifespan=lifespan)
 
 
 @app.get("/health", tags=["health"])
