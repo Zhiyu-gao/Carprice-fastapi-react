@@ -1,6 +1,7 @@
 import { Alert, Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox, Steps, Divider, Upload, Slider } from "antd";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, getErrorMessage } from "../api/client";
+import { getToken } from "../auth/token";
 import {
   PlayCircleOutlined,
   PauseCircleOutlined,
@@ -166,6 +167,10 @@ export default function CrawlerTaskPage() {
   const [loginTip, setLoginTip] = useState("");
   const [loginCaptcha, setLoginCaptcha] = useState<LoginCaptcha | null>(null);
   const [loginCaptchaDistance, setLoginCaptchaDistance] = useState(0);
+  const [localLoginStarting, setLocalLoginStarting] = useState(false);
+  const [localLoginHint, setLocalLoginHint] = useState("");
+  const [legacyLoginVisible, setLegacyLoginVisible] = useState(false);
+  const localLoginPollRef = useRef<number | null>(null);
   const [captchaDragging, setCaptchaDragging] = useState(false);
   const captchaDragRef = useRef<{
     pointerId: number;
@@ -375,6 +380,85 @@ export default function CrawlerTaskPage() {
     }
   };
 
+  const stopLocalLoginPolling = useCallback(() => {
+    if (localLoginPollRef.current !== null) {
+      window.clearInterval(localLoginPollRef.current);
+      localLoginPollRef.current = null;
+    }
+  }, []);
+
+  const pollLocalLoginStatus = useCallback(async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:18765/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const state = String(data?.state || "");
+      const text = String(data?.message || "");
+      if (state === "opening") {
+        setLocalLoginHint("正在本机打开 Chrome 窗口，请稍候...");
+      } else if (state === "waiting_login") {
+        setLocalLoginHint(
+          "本机 Chrome 已打开：请在弹出的懂车帝窗口完成登录。登录成功后会自动保存 Cookie，也可以点右下角“保存 Cookie 并关闭”或直接关闭窗口。"
+        );
+      } else if (state === "saving") {
+        setLocalLoginHint("已检测到懂车帝登录态，正在保存 Cookie 到服务器...");
+      } else if (state === "success") {
+        stopLocalLoginPolling();
+        setLocalLoginHint("");
+        setLoginModalOpen(false);
+        message.success(text || "Cookie 已保存到服务器");
+        refreshAll();
+        void fetchCookieHealth(true);
+      } else if (state === "failed") {
+        stopLocalLoginPolling();
+        setLocalLoginHint(text || "本机登录失败，请重试");
+        message.error(text || "本机登录失败");
+      }
+    } catch {
+      // 本地助手未启动或刚关闭，不重复弹错；按钮点击时已经提示
+    }
+  }, [fetchCookieHealth, refreshAll, stopLocalLoginPolling]);
+
+  const openLocalDongchediLogin = async () => {
+    const token = getToken();
+    if (!token) {
+      message.error("请先登录 Carprice 网页");
+      return;
+    }
+    setLocalLoginStarting(true);
+    setLocalLoginHint("正在连接本机登录助手...");
+    try {
+      const res = await fetch("http://127.0.0.1:18765/start", {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, server: window.location.origin }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (!data?.ok) {
+        throw new Error(String(data?.error || "启动失败"));
+      }
+      setLocalLoginHint("已在本机打开懂车帝 Chrome 窗口，请登录后点“保存 Cookie 并关闭”或直接关闭窗口。");
+      message.success("已在本机打开懂车帝登录窗口");
+      stopLocalLoginPolling();
+      localLoginPollRef.current = window.setInterval(() => {
+        void pollLocalLoginStatus();
+      }, 1500);
+      void pollLocalLoginStatus();
+    } catch {
+      stopLocalLoginPolling();
+      const hint =
+        "本机登录助手未启动。请先在项目目录双击 scripts/启动本地懂车帝登录.command（或运行 .venv/bin/python scripts/local_dongchedi_login.py），然后回到这里再点一次。";
+      setLocalLoginHint(hint);
+      message.warning("本机登录助手未启动");
+    } finally {
+      setLocalLoginStarting(false);
+    }
+  };
+
   const openDongchediLogin = () => {
     setLoginStep(0);
     setLoginPhone("");
@@ -384,12 +468,15 @@ export default function CrawlerTaskPage() {
     setLoginTip("");
     setLoginCaptcha(null);
     setLoginCaptchaDistance(0);
+    setLocalLoginHint("");
+    setLegacyLoginVisible(false);
     setLoginModalOpen(true);
   };
 
   const closeDongchediLogin = () => {
     const sessionId = loginSessionId;
     setLoginModalOpen(false);
+    stopLocalLoginPolling();
     if (sessionId) {
       void api
         .post("/crawl-tasks/dongchedi-login/cancel", { session_id: sessionId })
@@ -1264,20 +1351,55 @@ export default function CrawlerTaskPage() {
         }}
       >
         <Alert
-          type="info"
+          type="success"
           showIcon
           style={{
-            marginBottom: 16,
-            background: "rgba(34, 211, 238, 0.1)",
-            border: "1px solid rgba(34, 211, 238, 0.3)",
+            marginBottom: 14,
+            background: "rgba(16, 185, 129, 0.1)",
+            border: "1px solid rgba(16, 185, 129, 0.35)",
           }}
-          message={<Text style={{ color: "#7dd3fc" }}>不需要手动去懂车帝导出 Cookie</Text>}
+          message={<Text style={{ color: "#6ee7b7", fontWeight: 600 }}>推荐：在本机真实 Chrome 里登录懂车帝</Text>}
           description={
             <Text style={{ color: "#cbd5e1", fontSize: 13 }}>
-              后端会在服务器里打开懂车帝登录弹窗并填好手机号。你只需要在这里输入收到的短信验证码，验证通过后 Cookie 会自动保存到服务器 Cookie 池。
+              点击下面按钮后，会在你这台 Mac 上弹出真实懂车帝网页。你直接用本地浏览器完成手机号、验证码登录，登录成功后会自动保存 Cookie；也可以点页面右下角的“保存 Cookie 并关闭”，或者直接点红叉关闭窗口保存。
             </Text>
           }
         />
+        <Button
+          type="primary"
+          size="large"
+          block
+          icon={<LoginOutlined />}
+          loading={localLoginStarting}
+          onClick={() => {
+            void openLocalDongchediLogin();
+          }}
+          style={{ ...gradientButtonStyle, marginBottom: 10 }}
+        >
+          在本机打开懂车帝登录
+        </Button>
+        {localLoginHint && (
+          <Alert
+            type="info"
+            showIcon
+            message={<Text style={{ color: "#cbd5e1" }}>{localLoginHint}</Text>}
+            style={{
+              marginBottom: 10,
+              background: "rgba(15, 23, 42, 0.6)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+            }}
+          />
+        )}
+        <Button
+          type="link"
+          block
+          onClick={() => setLegacyLoginVisible((v) => !v)}
+          style={{ color: "#64748b", marginBottom: 8 }}
+        >
+          {legacyLoginVisible ? "收起服务器远程登录（备用）" : "仍使用服务器远程登录（备用）"}
+        </Button>
+        {legacyLoginVisible && (
+          <>
         <Steps
           size="small"
           current={loginStep}
@@ -1552,6 +1674,8 @@ export default function CrawlerTaskPage() {
               换个手机号重新发送
             </Button>
           </Form>
+        )}
+          </>
         )}
         <Divider style={{ borderColor: "rgba(148, 163, 184, 0.15)", color: "#64748b" }}>
           或者
