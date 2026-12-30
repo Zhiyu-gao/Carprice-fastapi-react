@@ -374,9 +374,16 @@ def _open_login_modal(page) -> None:
 
 
 def _has_login_cookie(context) -> bool:
+    """必须等到懂车帝域名的登录态，不能只看 .toutiao.com 的中间 SSO Cookie。"""
     try:
         for cookie in context.cookies():
-            if cookie.get("name") in LOGIN_COOKIE_NAMES and cookie.get("value"):
+            name = str(cookie.get("name") or "")
+            domain = str(cookie.get("domain") or "").lower()
+            if (
+                name in LOGIN_COOKIE_NAMES
+                and "dongchedi.com" in domain
+                and str(cookie.get("value") or "")
+            ):
                 return True
     except Exception:
         return False
@@ -429,9 +436,10 @@ def _verify_code(session: _LoginSession, context, page, code: str) -> dict[str, 
     page.wait_for_timeout(300)
     page.locator("button.login-confirm-button").first.click(timeout=5000)
 
-    deadline = time.time() + 18
+    deadline = time.time() + 25
     while time.time() < deadline:
         if _has_login_cookie(context):
+            page.wait_for_timeout(1800)
             break
         error = _read_login_error(page)
         if error:
@@ -441,14 +449,17 @@ def _verify_code(session: _LoginSession, context, page, code: str) -> dict[str, 
     if not _has_login_cookie(context):
         raise LoginFlowError("登录未完成，请确认验证码是否正确或是否已过期")
 
-    target = _save_cookie_state(context)
     verified, verify_message = _probe_usedcar_access(context)
+    if not verified:
+        raise LoginFlowError(verify_message or "登录后仍无法访问二手车列表，请重新登录")
+
+    target = _save_cookie_state(context)
     stats = get_cookie_pool_stats()
     return {
         "status": "success",
         "message": verify_message,
         "cookie_file": target.name,
-        "verified": verified,
+        "verified": True,
         "cookie_stats": stats,
     }
 
