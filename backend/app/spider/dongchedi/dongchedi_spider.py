@@ -55,8 +55,26 @@ START_PAGE = 1
 END_PAGE = 2
 CITY_CODE = "110000"
 
-SLEEP_PER_PAGE = (2.5, 4.0)
-SLEEP_DETAIL = (1.2, 2.0)
+
+def _sleep_range(env_name: str, default: tuple[float, float]) -> tuple[float, float]:
+    raw = os.getenv(env_name, "").strip()
+    if not raw:
+        return default
+    try:
+        parts = [float(part.strip()) for part in raw.split(",") if part.strip()]
+        if len(parts) == 2 and 0 <= parts[0] <= parts[1]:
+            return parts[0], parts[1]
+    except ValueError:
+        pass
+    return default
+
+
+# 保守限速：默认单任务串行，并故意把每步间隔拉长，降低触发登录校验/风控的概率。
+# 可通过环境变量覆盖，例如 CRAWL_SLEEP_PAGE=8,12
+SLEEP_PER_PAGE = _sleep_range("CRAWL_SLEEP_PAGE", (5.0, 8.0))
+SLEEP_DETAIL = _sleep_range("CRAWL_SLEEP_DETAIL", (3.0, 5.0))
+SLEEP_PARAMS = _sleep_range("CRAWL_SLEEP_PARAMS", (2.0, 3.5))
+SLEEP_BACK = _sleep_range("CRAWL_SLEEP_BACK", (1.2, 2.0))
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "data")).resolve()
 
@@ -266,7 +284,7 @@ def parse_vehicle_params_page(context, params_url: str, car_id: str, log) -> dic
     try:
         params_page.goto(params_url, timeout=30000, wait_until="domcontentloaded")
         params_page.wait_for_load_state("domcontentloaded")
-        time.sleep(random.uniform(0.8, 1.4))
+        time.sleep(random.uniform(*SLEEP_PARAMS))
 
         raw_text = params_page.locator("body").inner_text(timeout=15000)
         rows = params_page.evaluate(
@@ -690,7 +708,7 @@ def run(
                             retry_same_page = True
                             page.goto(detail_url, timeout=30000, wait_until="domcontentloaded")
                             page.wait_for_load_state("domcontentloaded")
-                            time.sleep(random.uniform(0.8, 1.4))
+                            time.sleep(random.uniform(*SLEEP_DETAIL))
                             params_url = extract_params_url(page)
                             if params_url:
                                 log(f"[PARAM RETRY] {car_id} -> {params_url}")
@@ -774,7 +792,7 @@ def run(
                     # 回到列表页（重要）
                     page.go_back(wait_until="domcontentloaded")
                     page.wait_for_load_state("domcontentloaded")
-                    time.sleep(0.6)
+                    time.sleep(random.uniform(*SLEEP_BACK))
 
                 for _target, db in db_sessions:
                     db.commit()

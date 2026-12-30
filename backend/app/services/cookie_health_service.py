@@ -59,6 +59,7 @@ COOKIE_HEALTH_LOG = DEFAULT_COOKIE_POOL_DIR.parent.parent / "logs" / "cookie_hea
 
 _health_lock = threading.Lock()
 _last_health: dict[str, Any] | None = None
+_last_health_epoch: float = 0.0
 _scheduler_lock = threading.Lock()
 _scheduler_thread: threading.Thread | None = None
 _scheduler_stop = threading.Event()
@@ -373,9 +374,10 @@ def check_cookie_pool(
         "cookies": results,
     }
 
-    global _last_health
+    global _last_health, _last_health_epoch
     with _health_lock:
         _last_health = result
+        _last_health_epoch = time.time()
     _persist_health(result)
     logger.info("Cookie 健康检测完成: %s (%s)", result["status"], result["message"])
     return result
@@ -404,6 +406,37 @@ def get_cookie_health(probe: bool = True, pool_dir: str | None = None) -> dict[s
         return saved
     return check_cookie_pool(pool_dir)
 
+
+
+def get_recent_cookie_health(
+    pool_dir: str | Path | None = None,
+    max_age_seconds: float = 60.0,
+) -> dict[str, Any]:
+    """启动任务前复用最近的检测结果，避免连续提交多城市时反复探测懂车帝。"""
+    global _last_health, _last_health_epoch
+    resolved = str(resolve_cookie_pool_dir(str(pool_dir) if pool_dir else None))
+    now = time.time()
+    with _health_lock:
+        cached = _last_health
+        epoch = _last_health_epoch
+    if cached and cached.get("pool_dir") == resolved and now - epoch <= max_age_seconds:
+        return cached
+
+    saved = _load_saved_health()
+    if saved and saved.get("pool_dir") == resolved:
+        try:
+            checked_epoch = datetime.strptime(
+                str(saved.get("checked_at") or ""), "%Y-%m-%d %H:%M:%S"
+            ).replace(tzinfo=SHANGHAI_TZ).timestamp()
+        except Exception:
+            checked_epoch = 0.0
+        if now - checked_epoch <= max_age_seconds:
+            with _health_lock:
+                _last_health = saved
+                _last_health_epoch = checked_epoch
+            return saved
+
+    return check_cookie_pool(pool_dir, move_expired=True)
 
 def _scheduler_loop() -> None:
     while not _scheduler_stop.is_set():

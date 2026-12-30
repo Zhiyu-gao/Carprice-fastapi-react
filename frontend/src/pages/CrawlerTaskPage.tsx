@@ -159,7 +159,7 @@ export default function CrawlerTaskPage() {
   const hasAnySelected = cityOptions.some((opt) => selectedSet.has(opt.label));
 
   const statusConfig = {
-    pending: { color: "#64748B", icon: <ClockCircleOutlined />, text: "待处理" },
+    pending: { color: "#64748B", icon: <ClockCircleOutlined />, text: "排队中" },
     running: { color: "#22d3ee", icon: <PlayCircleOutlined />, text: "运行中" },
     success: { color: "#10b981", icon: <CheckCircleOutlined />, text: "成功" },
     failed: { color: "#ef4444", icon: <CloseCircleOutlined />, text: "失败" },
@@ -616,9 +616,9 @@ export default function CrawlerTaskPage() {
       }
 
       if (successCount > 0 && failedCities.length === 0) {
-        message.success(`已启动 ${successCount} 个城市任务`);
+        message.success(`已提交 ${successCount} 个城市任务，将按队列逐个串行执行`);
       } else if (successCount > 0) {
-        message.warning(`已启动 ${successCount} 个，失败 ${failedCities.length} 个：${failedCities.join("、")}`);
+        message.warning(`已提交 ${successCount} 个，失败 ${failedCities.length} 个：${failedCities.join("、")}`);
       } else {
         message.error("任务启动失败");
       }
@@ -948,6 +948,21 @@ export default function CrawlerTaskPage() {
           mask: { background: "rgba(0, 0, 0, 0.7)" },
         }}
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{
+            marginBottom: 16,
+            background: "rgba(34, 211, 238, 0.1)",
+            border: "1px solid rgba(34, 211, 238, 0.3)",
+          }}
+          message={<Text style={{ color: "#7dd3fc" }}>任务会排队串行执行，已开启保守限速</Text>}
+          description={
+            <Text style={{ color: "#cbd5e1", fontSize: 13 }}>
+              同一时间只会运行 1 个浏览器爬虫任务；列表页间隔约 5-8 秒、详情页约 3-5 秒、参数页约 2-3.5 秒，避免请求过密导致 Cookie 很快失效。
+            </Text>
+          }
+        />
         <Form
           form={form}
           onFinish={onStartTask}

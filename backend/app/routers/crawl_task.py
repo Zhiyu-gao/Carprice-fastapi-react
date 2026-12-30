@@ -1,7 +1,7 @@
 from typing import Any
 
 from app.deps import get_current_user
-from app.services.cookie_health_service import check_cookie_pool, get_cookie_health
+from app.services.cookie_health_service import get_cookie_health, get_recent_cookie_health
 from app.services.cookie_pool_service import get_cookie_pool_stats
 from app.services.crawl_task_service import (
     cancel_task,
@@ -67,7 +67,7 @@ def start_crawl_task(payload: StartTaskIn):
     if not payload.write_local_db and not payload.write_cloud_db:
         raise HTTPException(status_code=400, detail="至少选择一个数据库写入目标")
     if payload.use_cookie_pool:
-        health = check_cookie_pool(payload.cookie_pool_dir, move_expired=True)
+        health = get_recent_cookie_health(payload.cookie_pool_dir, max_age_seconds=60.0)
         if health.get("valid_count", 0) < 1:
             raise HTTPException(
                 status_code=400,

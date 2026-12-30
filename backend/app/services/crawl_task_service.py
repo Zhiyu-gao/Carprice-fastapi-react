@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from app.spider.dongchedi.dongchedi_spider import run as run_spider
 
@@ -12,13 +13,24 @@ DATA_DIR = Path(os.getenv("DATA_DIR", "data")).resolve()
 TASKS_DIR = DATA_DIR / "crawl"
 TASKS_FILE = TASKS_DIR / "tasks.json"
 LOG_DIR = DATA_DIR / "logs" / "crawl"
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 
+
+def _max_concurrent_tasks() -> int:
+    try:
+        return max(1, int(os.getenv("CRAWL_MAX_CONCURRENT_TASKS", "1")))
+    except ValueError:
+        return 1
+
+
+MAX_CONCURRENT_TASKS = _max_concurrent_tasks()
+_crawl_semaphore = threading.Semaphore(MAX_CONCURRENT_TASKS)
 _lock = threading.Lock()
 _cancel_flags: dict[str, threading.Event] = {}
 
 
 def _now() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _read_tasks() -> list[dict[str, Any]]:
@@ -109,7 +121,7 @@ def start_task(
         "use_cookie_json": use_cookie_json,
         "cookie_json_path": cookie_json_path,
         "db_targets": db_targets,
-        "status": "running",
+        "status": "pending",
         "created_at": _now(),
         "updated_at": _now(),
         "log_path": log_rel,
@@ -127,12 +139,23 @@ def start_task(
     _cancel_flags[task_id] = cancel_event
 
     def _runner():
-        log("[TASK] start")
-        log(f"[TASK] db_targets={db_targets or ['none']}")
-        log(f"[TASK] headless={headless}")
-        log(f"[TASK] use_cookie_pool={use_cookie_pool} dir={cookie_pool_dir or 'default'}")
-        log(f"[TASK] use_cookie_json={use_cookie_json} path={cookie_json_path or 'default'}")
+        log(
+            f"[TASK] queued: max_concurrent={MAX_CONCURRENT_TASKS}, "
+            "同一时间只允许一个爬虫浏览器会话"
+        )
+        _crawl_semaphore.acquire()
         try:
+            if cancel_event.is_set():
+                _update_task(task_id, status="canceled", updated_at=_now())
+                log("[TASK] canceled before start")
+                return
+
+            _update_task(task_id, status="running", updated_at=_now(), started_at=_now())
+            log("[TASK] start")
+            log(f"[TASK] db_targets={db_targets or ['none']}")
+            log(f"[TASK] headless={headless}")
+            log(f"[TASK] use_cookie_pool={use_cookie_pool} dir={cookie_pool_dir or 'default'}")
+            log(f"[TASK] use_cookie_json={use_cookie_json} path={cookie_json_path or 'default'}")
             run_spider(
                 city_code=city_code,
                 start_page=start_page,
@@ -148,12 +171,13 @@ def start_task(
                 should_stop=cancel_event.is_set,
             )
             status = "canceled" if cancel_event.is_set() else "success"
-            _update_task(task_id, status=status, updated_at=_now())
+            _update_task(task_id, status=status, updated_at=_now(), finished_at=_now())
             log(f"[TASK] {status}")
         except Exception as e:
             _update_task(task_id, status="failed", updated_at=_now(), error=str(e))
             log(f"[TASK] failed: {e}")
         finally:
+            _crawl_semaphore.release()
             _cancel_flags.pop(task_id, None)
 
     thread = threading.Thread(target=_runner, daemon=True)
@@ -166,7 +190,7 @@ def cancel_task(task_id: str) -> dict[str, Any] | None:
     task = get_task(task_id)
     if not task:
         return None
-    if task.get("status") not in {"running"}:
+    if task.get("status") not in {"running", "pending"}:
         return task
 
     flag = _cancel_flags.get(task_id)
