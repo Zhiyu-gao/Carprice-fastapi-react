@@ -14,6 +14,8 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 CORS_ORIGINS = [
     "http://localhost:5173",
+    "http://car.nrydawang.shop",
+    "https://car.nrydawang.shop",
     "http://127.0.0.1:5173",
     "http://47.83.219.94",
     "http://www.nrydawang.shop",
@@ -23,12 +25,26 @@ CORS_ORIGINS = [
 ]
 
 app = FastAPI(title="AI Vehicle Price Service")
+
+
+@app.get("/health", tags=["health"], include_in_schema=False)
+@app.get("/ai/health", tags=["health"])
+def health_check():
+    return {"status": "ok", "service": "ai_service"}
 Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 app.include_router(chat_router)
 app.include_router(rag_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=(
+        r"^https?://("
+        r"localhost|127\.0\.0\.1|"
+        r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+        r"192\.168\.\d{1,3}\.\d{1,3}|"
+        r"172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}"
+        r")(:\d+)?$"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

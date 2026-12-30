@@ -12,6 +12,7 @@
   - `uv sync --project backend --group dev`
 
 ## Root Commands
+- `bash scripts/quality_gate.sh`: blocking CI gate in clean containers (Python lint/syntax + frontend build + mobile web export)
 - `make check`: run lint/type checks for backend, ai_service, frontend, mobile2
 - `make format`: run auto-format/fix across Python and frontend projects
 - `make check-python`: Python checks only
@@ -40,5 +41,5 @@ pre-commit run --all-files
 - `scripts/quality/format_all.sh`: all formatting/fixes
 
 ## Frontend Rollout Strategy
-- `npm --prefix frontend run lint` is the baseline gate (warnings allowed).
-- `npm --prefix frontend run lint:strict` is the target gate for future cleanup (no warnings).
+- `npm --prefix frontend run lint:strict` is now enforced by `scripts/quality_gate.sh` (no warnings allowed).
+- Mobile checks (`lint`, `typecheck`, Expo web export) are also enforced by `scripts/quality_gate.sh`.

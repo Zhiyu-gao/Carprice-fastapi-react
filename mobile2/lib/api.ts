@@ -130,7 +130,7 @@ export type UserLite = {
 };
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
-const AI_BASE_URL = process.env.EXPO_PUBLIC_AI_BASE_URL || 'http://127.0.0.1:8080';
+const AI_BASE_URL = process.env.EXPO_PUBLIC_AI_BASE_URL ?? 'http://127.0.0.1:8080';
 
 export type AiProvider = 'qwen' | 'kimi' | 'deepseek' | 'local';
 

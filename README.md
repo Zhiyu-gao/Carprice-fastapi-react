@@ -34,7 +34,11 @@
 ├── observability/            # Prometheus / Grafana
 ├── docker-compose.yml        # 完整部署
 ├── docker-compose.infra.yml  # 仅基础设施：MySQL / Redis / MongoDB / Qdrant 等
-├── deploy.sh                 # 服务器更新脚本
+├── deploy.sh                 # 手动部署脚本
+├── scripts/                  # 质量门禁与运维脚本
+├── tests/                    # API 回归测试
+├── ARCHITECTURE.md           # 架构与 AI 链路说明
+├── OPERATIONS.md             # 运维手册
 └── README.md
 ```
 
@@ -273,19 +277,27 @@ lock:crawl:car:{car_id}
 
 ## AI 助手与 MCP
 
-AI 服务支持 OpenAI 兼容 API Key 配置，并带有 MCP 风格工具调用能力。当前数据库问答工具可以查询车辆价格、车辆字段和统计信息。
+AI 服务（`ai_service/`，容器内端口 8080，线上通过 Nginx `/ai/` 暴露）当前链路：
 
-示例问题：
+- **会话与流式回答**：`POST /ai/chat/stream`（SSE），会话存储于 `ai_service/data/chat.db`。
+- **模型路由**：默认 `DEFAULT_PROVIDER=deepseek` 调用 DeepSeek 云端；请求失败、超时或密钥异常时自动切换到 `FALLBACK_PROVIDER=local` 的 Ollama 本地模型（默认 `qwen3.5:4b`，地址 `http://host.docker.internal:11434/v1`）。可用 `GET /ai/debug/config` 查看当前 provider 配置（不包含密钥）。
+- **MCP 数据库工具（默认开启）**：用户问车辆/价格/品牌/年款时，AI 服务带当前用户的 Bearer Token 调用主后端 `/api/crawl-cars` 等接口查询真实数据，再把结果作为上下文交给模型；查询失败时明确告知模型不要编造价格。典型问题如「特斯拉多少钱」「所有品牌每个年份价格」。
+- **RAG 文档问答（按需触发）**：不是每轮都检索。先看知识库是否有文档；问题含「文档/资料/知识库/手册/上传」等词才强制走 RAG；MCP 已有查询结果、或问题明显是车辆价格类时不检索；只有知识类问题（选购、避坑、检测、保养、过户、售后等）才走 RAG。检索采用向量 + BM25 + RRF 混合排序，embedding 不可用时降级 BM25。文档存放在 `ai_service/data/rag/rag.db`。
+- **指代消解**：`query_rewrite.py` 会把「它/这个车/那款」等追问结合历史改写成完整问题再检索或查库。
+
+健康检查：
 
 ```text
-数据库中特斯拉价格介绍一下
+GET http://127.0.0.1/api/health   -> {"status":"ok","service":"backend"}
+GET http://127.0.0.1/ai/health    -> {"status":"ok","service":"ai_service"}
+GET http://127.0.0.1/ai/debug/config
 ```
 
 如果 AI 助手不通，优先检查：
 
-- `ai_service/.env` 中 API Key 是否存在
-- `ai_service` 是否启动在 `127.0.0.1:8080`
-- `frontend` 环境变量中的 AI 服务地址是否正确
+- `ai_service/.env` 中 `DEEPSEEK_API_KEY` 是否存在（本地兜底需宿主机 Ollama 的 11434 端口可访问）
+- 后端 `/api/health` 与 AI 服务 `/ai/health` 是否都返回 200
+- 网页端生产环境 `VITE_AI_BASE_URL` 应为空（由 Nginx 同源代理 `/ai/`），不要再填 `/ai` 导致 `/ai/ai` 双前缀
 - 后端、AI 服务和数据库是否同时运行
 
 ## 移动端
@@ -318,64 +330,63 @@ npm run render:compat -- VehicleIntroCN out/video.mp4
 
 ## Docker 部署
 
-本地或服务器整套启动：
+线上部署目录为 R7000 的 `/data/projects/carprice`，入口为 `https://car.nrydawang.shop`（Cloudflare Tunnel 转发至本机 80 端口 Nginx）。
+
+整套构建并启动：
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build backend ai_service frontend frontend_mobile nginx
 ```
 
-使用部署脚本：
+手动部署脚本（会构建四个应用镜像、启动并检查 `/`、`/api/health`、`/ai/health`）：
 
 ```bash
 bash deploy.sh
+RUN_TESTS=1 bash deploy.sh   # 额外执行 API 回归测试
 ```
 
-`deploy.sh` 默认会使用根目录下的 `docker-compose.yml`。
+生产自动部署：push `main` 到 R7000 的 Git 远端后，`post-receive` 触发 `/data/ci/deploy.sh` → `/data/ci/pipeline.sh`。流水线依次执行质量门禁 `scripts/quality_gate.sh`、构建 `backend/ai_service/frontend/frontend_mobile` 镜像、启动容器、健康检查、全量 pytest 回归测试；失败时自动回滚到上一版本代码并重新检查健康状态。状态与日志位于 `/data/ci/status/`、`/data/ci/logs/`、`/data/ci/reports/`。
+
+端口说明：MySQL(3306)、Redis(6379)、MongoDB(27017)、Qdrant(6333)、后端(8000)、AI 服务(8080)、ClickHouse(8123/9000) 默认只绑定 `127.0.0.1`，公网只开放 Nginx 的 80/443。所有容器日志采用 `json-file` 轮转（单文件 20MB，保留 5 个）。
 
 ## Nginx 与线上域名
 
-当前线上反向代理配置在：
+反向代理配置在 `nginx/conf.d/default.conf`：
 
-```text
-nginx/conf.d/default.conf
-```
+- `/`：根据 User-Agent 自动分流到 `frontend`（桌面）或 `frontend_mobile`（手机）
+- `/api/`：转发到后端 `backend`（保留 `/api` 前缀）
+- `/ai/` 与 `/price-analysis`：转发到 AI 服务，SSE 接口超时 300 秒并关闭代理缓冲
+- `/public/`：由后端提供的静态资源
 
-它负责：
+当前公网域名 `https://car.nrydawang.shop` 由宿主机 Cloudflare Tunnel 转发至 `127.0.0.1:80`。更换域名或证书时同步修改 `server_name`、Cloudflare Tunnel 配置及防火墙。
 
-- `https://www.nrydawang.shop/` 指向网页端
-- `/api/` 转发到 `backend`
-- `/ai/` 转发到 `ai_service`
-- `/mobile/` 转发到移动端 Web
-- `/public/preview/video` 等公共资源转发到后端
+## 架构与运维文档
 
-更换域名或证书时，需要同步修改：
-
-- `server_name`
-- 证书路径
-- 安全组/防火墙的 `80/443` 端口
+- `ARCHITECTURE.md`：服务拓扑、数据存储、AI 请求链路与 RAG/MCP 决策规则
+- `OPERATIONS.md`：日常检查、日志排查、备份恢复、发布与回滚手册
+- `DEPLOYMENT.md`：质量门禁与自动部署流水线说明
+- `CODE_QUALITY.md`：代码检查工具与本地命令
 
 ## 常用检查命令
 
-后端检查：
+一键质量门禁（容器内干净环境，包含 Python ruff/语法检查、网页端 lint/typecheck/build、移动端 lint/typecheck/Expo web 导出）：
 
 ```bash
-cd backend
-uv run ruff check app
-uv run python -c "from app.main import app; print('backend import ok')"
+bash scripts/quality_gate.sh
 ```
 
-前端检查：
+API 回归测试（服务已启动）：
 
 ```bash
-cd frontend
-npm run typecheck
-npm run lint
+python3 -m pytest -q tests
 ```
 
-查看后端接口文档：
+查看健康检查与接口文档：
 
 ```bash
-curl http://127.0.0.1:8000/openapi.json
+curl http://127.0.0.1/api/health
+curl http://127.0.0.1/ai/health
+curl http://127.0.0.1/api/docs
 ```
 
 ## 常见问题
@@ -421,15 +432,11 @@ curl http://127.0.0.1:8000/openapi.json
 推荐流程：
 
 ```bash
+bash scripts/quality_gate.sh
 git status
 git add -A
-git commit -m "feat: update vehicle crawler and ai workflow"
+git commit -m "feat: ..."
 git push origin main
 ```
 
-服务器部署：
-
-```bash
-git pull
-bash deploy.sh
-```
+推送到 R7000 的 `main` 会自动触发部署流水线，可通过 `/data/ci/status/carprice.status` 与 `/data/ci/logs/` 查看结果；本地开发可先 `bash deploy.sh` 手动验证。

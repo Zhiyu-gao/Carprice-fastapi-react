@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -42,8 +41,6 @@ export default function AiScreen() {
   const previewMode = isPreviewMode();
   const [mode, setMode] = useState<Mode>('chat');
   const [provider, setProvider] = useState<AiProvider>('deepseek');
-  const [ragEnabled, setRagEnabled] = useState(true);
-  const [mcpEnabled, setMcpEnabled] = useState(false);
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<AiMessage[]>(previewAiMessages);
   const [docs, setDocs] = useState<RagDoc[]>(previewDocs);
@@ -103,8 +100,8 @@ export default function AiScreen() {
         question: q,
         provider,
         session_id: sid || undefined,
-        rag_enabled: ragEnabled,
-        mcp_enabled: mcpEnabled,
+        rag_enabled: true,
+        mcp_enabled: true,
       });
       setMessages((prev) => [...prev, { role: 'ai', content: answer }]);
     } catch (e: any) {
@@ -179,10 +176,8 @@ export default function AiScreen() {
           })}
         </View>
         <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>RAG</Text>
-          <Switch value={ragEnabled} onValueChange={setRagEnabled} />
-          <Text style={styles.switchLabel}>MCP</Text>
-          <Switch value={mcpEnabled} onValueChange={setMcpEnabled} />
+          <Text style={styles.switchLabel}>RAG 按需</Text>
+          <Text style={styles.switchLabel}>MCP 已开启</Text>
         </View>
       </Panel>
 

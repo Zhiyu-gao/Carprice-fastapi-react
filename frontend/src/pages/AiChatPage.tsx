@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Input, Button, Select, Switch, message, Popconfirm, Typography, Space, Drawer, Grid } from "antd";
+import { Input, Button, Select, message, Popconfirm, Typography, Space, Drawer, Grid } from "antd";
 import {
   ArrowUpOutlined,
   PlusOutlined,
@@ -18,7 +18,7 @@ const { Text, Title } = Typography;
 const { useBreakpoint } = Grid;
 
 const AI_BASE_URL =
-  import.meta.env.VITE_AI_BASE_URL || "/ai";
+  import.meta.env.VITE_AI_BASE_URL || "";
 
 type Message = {
   role: "user" | "ai";
@@ -85,8 +85,6 @@ export default function AiChatPage() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [provider, setProvider] = useState<"kimi" | "deepseek" | "qwen" | "local">("deepseek");
-  const [ragEnabled, setRagEnabled] = useState(false);
-  const [mcpEnabled, setMcpEnabled] = useState(false);
   const [docs, setDocs] = useState<{ id: string; filename: string }[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
@@ -284,8 +282,8 @@ export default function AiChatPage() {
           question: q,
           session_id: sessionId,
           provider,
-          rag_enabled: ragEnabled,
-          mcp_enabled: mcpEnabled,
+          rag_enabled: true,
+          mcp_enabled: true,
         }),
       });
       if (!res.ok || !res.body) {
@@ -580,25 +578,13 @@ export default function AiChatPage() {
               }))}
               dropdownStyle={{ background: "#1e293b" }}
             />
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <DatabaseOutlined style={{ color: "#34d399", fontSize: 14 }} />
-              <Text style={{ color: "#94A3B8", fontSize: 13 }}>RAG</Text>
-              <Switch
-                size="small"
-                checked={ragEnabled}
-                onChange={setRagEnabled}
-                style={{ backgroundColor: ragEnabled ? "#34d399" : undefined }}
-              />
+              <Text style={{ color: "#94A3B8", fontSize: 13 }}>RAG 按需</Text>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <ThunderboltOutlined style={{ color: "#f97316", fontSize: 14 }} />
-              <Text style={{ color: "#94A3B8", fontSize: 13 }}>MCP</Text>
-              <Switch
-                size="small"
-                checked={mcpEnabled}
-                onChange={setMcpEnabled}
-                style={{ backgroundColor: mcpEnabled ? "#f97316" : undefined }}
-              />
+              <Text style={{ color: "#94A3B8", fontSize: 13 }}>MCP 已开启</Text>
             </div>
           </Space>
         </div>
@@ -619,7 +605,7 @@ export default function AiChatPage() {
                   开始与 AI 助手对话
                 </Title>
                 <Text style={{ color: "#64748B" }}>
-                  支持 Kimi、DeepSeek、Qwen 等多种大模型，可开启 RAG 和 MCP 增强功能
+                  支持 DeepSeek、本地模型、Qwen、Kimi 等大模型，MCP 车辆数据查询已开启，RAG 会在文档相关问题时自动检索
                 </Text>
               </div>
             )}

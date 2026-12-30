@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   nginx:
     image: nginx:latest
     container_name: vehicle_nginx
+    logging: *default-logging
     restart: always
     depends_on:
       - frontend
@@ -24,12 +31,13 @@ services:
   mysql:
     image: mysql:8
     container_name: vehicle_mysql
+    logging: *default-logging
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       MYSQL_DATABASE: ${MYSQL_DB:-vehicle_price_db}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -41,9 +49,10 @@ services:
   redis:
     image: redis:7
     container_name: vehicle_redis
+    logging: *default-logging
     restart: always
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -53,9 +62,10 @@ services:
   mongo:
     image: mongo:7
     container_name: vehicle_mongo
+    logging: *default-logging
     restart: always
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -67,9 +77,10 @@ services:
   qdrant:
     image: qdrant/qdrant:latest
     container_name: vehicle_qdrant
+    logging: *default-logging
     restart: always
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
@@ -82,6 +93,7 @@ services:
   backend:
     build: ./backend
     container_name: vehicle_backend
+    logging: *default-logging
     restart: always
     depends_on:
       mysql:
@@ -113,7 +125,7 @@ services:
       OSS_ENDPOINT: ${OSS_ENDPOINT:-}
       OSS_PREFIX: ${OSS_PREFIX:-car-price}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./backend/data:/app/data
       - ./remotion/out:/app/remotion/out:ro
@@ -124,7 +136,7 @@ services:
       uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
       "
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/metrics', timeout=5)\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)\""]
       interval: 20s
       timeout: 8s
       retries: 8
@@ -132,6 +144,7 @@ services:
   ai_service:
     build: ./ai_service
     container_name: vehicle_ai_service
+    logging: *default-logging
     restart: always
     depends_on:
       qdrant:
@@ -145,14 +158,14 @@ services:
       ALGORITHM: ${ALGORITHM:-HS256}
       BACKEND_API_BASE_URL: ${BACKEND_API_BASE_URL:-http://backend:8000}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
-      LOCAL_MODEL_BASE_URL: http://host.docker.internal:11434/v1
-      LOCAL_MODEL_MODEL: qwen3.5:4b
-      DEFAULT_PROVIDER: deepseek
-      FALLBACK_PROVIDER: local
+      LOCAL_MODEL_BASE_URL: ${LOCAL_MODEL_BASE_URL:-http://host.docker.internal:11434/v1}
+      LOCAL_MODEL_MODEL: ${LOCAL_MODEL_MODEL:-qwen3.5:4b}
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-deepseek}
+      FALLBACK_PROVIDER: ${FALLBACK_PROVIDER:-local}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./ai_service/data:/app/data
     command: >
@@ -160,7 +173,7 @@ services:
       uv run uvicorn app.main:app --host 0.0.0.0 --port 8080
       "
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/metrics', timeout=5)\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)\""]
       interval: 20s
       timeout: 8s
       retries: 8
@@ -170,11 +183,12 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:latest
     container_name: vehicle_clickhouse
+    logging: *default-logging
     profiles: ["analytics"]
     restart: always
     ports:
-      - "8123:8123"
-      - "9000:9000"
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     healthcheck:
@@ -186,6 +200,7 @@ services:
   frontend:
     build: ./frontend
     container_name: vehicle_frontend
+    logging: *default-logging
     restart: always
     expose:
       - "80"
@@ -198,6 +213,7 @@ services:
   frontend_mobile:
     build: ./mobile2
     container_name: vehicle_frontend_mobile
+    logging: *default-logging
     restart: always
     expose:
       - "80"

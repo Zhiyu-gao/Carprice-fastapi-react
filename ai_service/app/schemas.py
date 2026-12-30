@@ -35,8 +35,8 @@ class ChatRequest(BaseModel):
     question: str
     provider: AiProvider = AiProvider.deepseek
     session_id: str | None = None
-    rag_enabled: bool = False
-    mcp_enabled: bool = False
+    rag_enabled: bool = True
+    mcp_enabled: bool = True
 
 
 class ChatSessionCreate(BaseModel):

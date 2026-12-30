@@ -7,7 +7,7 @@ from app.mcp.tools import run_mcp_tools
 from app.providers.registry import candidate_providers, normalize_provider, stream_chat
 from app.query_rewrite import resolve_question
 from app.schemas import ChatRequest, ChatSessionCreate
-from app.security.jwt import get_current_user_from_jwt
+from app.security.jwt import get_current_user_from_jwt, oauth2_scheme
 from app.storage.chat_db import (
     add_message,
     create_session,
@@ -18,7 +18,7 @@ from app.storage.chat_db import (
     touch_session,
     update_session_title,
 )
-from app.storage.rag_store import retrieve
+from app.storage.rag_store import list_docs, retrieve
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from openai import APIStatusError
@@ -31,6 +31,38 @@ CHAT_HISTORY_MAX_CHARS = int(os.getenv("CHAT_HISTORY_MAX_CHARS", "6000"))
 RAG_MAX_CONTEXT_CHARS = int(os.getenv("RAG_MAX_CONTEXT_CHARS", "3000"))
 
 BASE_SYSTEM_PROMPT = "请使用简洁中文纯文本回答，不要使用 Markdown 标题、星号加粗、代码块或表格。"
+
+DOC_KEYWORDS = (
+    "文档", "资料", "知识库", "手册", "指南", "上传", "文件里", "表格里", "根据资料", "根据文档",
+)
+CAR_QUERY_KEYWORDS = (
+    "多少钱", "价格", "售价", "报价", "均价", "车型", "品牌", "年款", "年份", "车系", "有哪些车", "哪些品牌",
+)
+RAG_TOPIC_KEYWORDS = (
+    "选购", "避坑", "检测", "保养", "过户", "售后", "流程", "电池", "注意什么", "怎么选", "如何选", "值得买", "注意事项",
+)
+MCP_ERROR_MARKERS = ("查询车辆价格失败", "查询车辆失败", "获取车辆详情失败", "获取任务失败", "鉴权失败")
+
+
+def _should_use_rag(question: str, mcp_context: str) -> bool:
+    """只有用户问文档/知识类问题、且数据库查询没有直接答案时才用 RAG。"""
+    q = (question or "").strip()
+    if not q:
+        return False
+    try:
+        if not list_docs():
+            return False
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("RAG 文档列表读取失败: %s", exc)
+        return False
+    if any(k in q for k in DOC_KEYWORDS):
+        return True
+    if mcp_context:
+        return False
+    if any(k in q for k in CAR_QUERY_KEYWORDS):
+        return False
+    return any(k in q for k in RAG_TOPIC_KEYWORDS)
+
 
 RAG_SYSTEM_PROMPT = (
     "你正在执行基于用户上传资料的RAG问答。"
@@ -137,6 +169,7 @@ def delete_chat_session(
 def chat_stream(
     req: ChatRequest,
     user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
+    token: str = Depends(oauth2_scheme),
 ):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="question required")
@@ -180,20 +213,30 @@ def chat_stream(
         )
 
     mcp_context = ""
+    mcp_failed = False
     if req.mcp_enabled:
         try:
-            mcp_context = run_mcp_tools(resolved_question)
+            mcp_context = run_mcp_tools(resolved_question, token=token)
         except Exception as exc:  # noqa: BLE001
             logger.warning("MCP 查询失败: %s", exc)
             mcp_context = ""
+        if mcp_context and any(marker in mcp_context for marker in MCP_ERROR_MARKERS):
+            logger.warning("MCP 查询不可用: %s", mcp_context)
+            mcp_context = ""
+            mcp_failed = True
         if mcp_context:
             system_sections.append(
                 "[MCP 数据库查询结果]\n"
                 f"{mcp_context}\n"
-                "请严格基于以上查询结果回答；如果未找到，请如实说明，并给出可以尝试的品牌或车系，不要编造数据。"
+                "请严格基于以上查询结果回答；如果结果包含多辆车或多个年款，请按品牌/年款逐条完整列出（包含车型、年款、价格），不要只给统计或样例；如果确实未找到，请如实说明，不要编造数据。"
+            )
+        elif mcp_failed:
+            system_sections.append(
+                "[车辆数据库] 本次查询暂时不可用。用户询问车辆价格或车型时，请如实说明暂时查询不到，不要编造价格，也不要输出 401、Unauthorized 等技术错误细节。"
             )
 
-    if req.rag_enabled:
+    rag_used = False
+    if req.rag_enabled and _should_use_rag(resolved_question, mcp_context):
         try:
             chunks = retrieve(resolved_question, top_k=5)
         except Exception as exc:  # noqa: BLE001
@@ -205,6 +248,11 @@ def chat_stream(
             system_sections.append(
                 f"以下是检索到的资料，请优先并严格基于它回答：\n\n{context}"
             )
+            rag_used = True
+    logger.info(
+        "chat route: mcp=%s mcp_failed=%s rag=%s provider=%s",
+        bool(mcp_context), mcp_failed, rag_used, provider,
+    )
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": "\n\n".join(system_sections)},

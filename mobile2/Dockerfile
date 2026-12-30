@@ -8,7 +8,7 @@ COPY . .
 
 # 生产环境使用同域反代路径
 ENV EXPO_PUBLIC_API_BASE_URL=/api
-ENV EXPO_PUBLIC_AI_BASE_URL=/ai
+ENV EXPO_PUBLIC_AI_BASE_URL=
 
 RUN npx expo export --platform web
 

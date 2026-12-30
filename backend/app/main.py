@@ -30,6 +30,11 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy.orm import Session
 
 app = FastAPI(title="Vehicle Price API")
+
+
+@app.get("/health", tags=["health"])
+def health_check():
+    return {"status": "ok", "service": "backend"}
 Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 import os
 from pathlib import Path

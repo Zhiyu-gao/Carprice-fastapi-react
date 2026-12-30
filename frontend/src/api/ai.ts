@@ -21,7 +21,7 @@ export interface PriceAnalysisResponse {
 }
 
 const AI_BASE_URL =
-  import.meta.env.VITE_AI_BASE_URL || "/ai";
+  import.meta.env.VITE_AI_BASE_URL || "";
 
 const aiClient = axios.create({
   baseURL: AI_BASE_URL,
