@@ -207,8 +207,10 @@ export default function CrawlerTaskPage() {
     }
   }, []);
 
-  const fetchCookieHealth = useCallback(async (probe: boolean) => {
-    setCookieStatsLoading(true);
+  const fetchCookieHealth = useCallback(async (probe: boolean, silent = false) => {
+    if (!silent) {
+      setCookieStatsLoading(true);
+    }
     try {
       const res = await api.get("/crawl-tasks/cookie-pool/health", {
         params: { probe },
@@ -220,23 +222,28 @@ export default function CrawlerTaskPage() {
         setCookiePoolStats(data);
       }
     } catch (e: unknown) {
-      message.error(getErrorMessage(e, "获取 Cookie 健康状态失败"));
+      if (!silent) {
+        message.error(getErrorMessage(e, "获取 Cookie 健康状态失败"));
+      }
     } finally {
-      setCookieStatsLoading(false);
+      if (!silent) {
+        setCookieStatsLoading(false);
+      }
     }
   }, []);
 
   const refreshAll = useCallback(() => {
     void fetchTasks();
-    void fetchCookieHealth(false);
+    void fetchCookieHealth(false, true);
   }, [fetchCookieHealth, fetchTasks]);
 
   useEffect(() => {
     void fetchTasks();
-    void fetchCookieHealth(true);
+    void fetchCookieHealth(true, true);
+    // 后台自动探测不要过密，避免每 60 秒就向懂车帝发请求，也避免页面状态一直闪
     const timer = window.setInterval(() => {
-      void fetchCookieHealth(true);
-    }, 60000);
+      void fetchCookieHealth(true, true);
+    }, 30 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [fetchCookieHealth, fetchTasks]);
 
@@ -246,11 +253,12 @@ export default function CrawlerTaskPage() {
     );
     if (!hasActiveTask) return;
 
+    // 任务运行期间只刷新任务列表，不重复刷新 Cookie 健康状态
     const timer = window.setInterval(() => {
-      refreshAll();
+      void fetchTasks();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [refreshAll, tasks]);
+  }, [fetchTasks, tasks]);
 
   useEffect(() => {
     const normalizeName = (name: string) =>
