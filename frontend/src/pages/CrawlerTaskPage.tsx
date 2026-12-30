@@ -243,7 +243,7 @@ export default function CrawlerTaskPage() {
     // 后台自动探测不要过密，避免每 60 秒就向懂车帝发请求，也避免页面状态一直闪
     const timer = window.setInterval(() => {
       void fetchCookieHealth(true, true);
-    }, 30 * 60 * 1000);
+    }, 60 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [fetchCookieHealth, fetchTasks]);
 
