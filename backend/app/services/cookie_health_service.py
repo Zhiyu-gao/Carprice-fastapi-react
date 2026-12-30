@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import requests
 from app.services.cookie_pool_service import (
@@ -27,6 +28,7 @@ from app.services.cookie_pool_service import (
 )
 
 logger = logging.getLogger(__name__)
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 
 HOME_URL = "https://www.dongchedi.com/"
 USEDCAR_PROBE_URL = (
@@ -70,7 +72,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _expiring_days() -> float:
@@ -128,7 +130,7 @@ def _expiry_info(cookies: list[dict[str, Any]]) -> tuple[str | None, float | Non
         return None, None, False
 
     earliest = min(targets)
-    expires_at = datetime.fromtimestamp(earliest).strftime("%Y-%m-%d %H:%M:%S")
+    expires_at = datetime.fromtimestamp(earliest, SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
     days_remaining = round((earliest - now) / 86400, 2)
     expiring_soon = days_remaining <= _expiring_days()
     return expires_at, days_remaining, expiring_soon
@@ -256,7 +258,7 @@ def _probe_cookie_file(path: Path) -> dict[str, Any]:
 
 def _check_single_cookie(path: Path, move_expired: bool) -> dict[str, Any]:
     stat = path.stat()
-    updated_at = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+    updated_at = datetime.fromtimestamp(stat.st_mtime, SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
     age_hours = round((time.time() - stat.st_mtime) / 3600, 1)
     try:
         cookie_count = len(_load_cookie_entries(path))
@@ -366,7 +368,7 @@ def check_cookie_pool(
         "expiring_days": _expiring_days(),
         "check_interval_hours": _check_interval_hours(),
         "next_check_at": datetime.fromtimestamp(
-            time.time() + _check_interval_hours() * 3600
+            time.time() + _check_interval_hours() * 3600, SHANGHAI_TZ
         ).strftime("%Y-%m-%d %H:%M:%S"),
         "cookies": results,
     }
