@@ -1,4 +1,4 @@
-import { Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox } from "antd";
+import { Alert, Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox, Steps, Divider, Upload } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { api, getErrorMessage } from "../api/client";
 import {
@@ -11,6 +11,8 @@ import {
   ReloadOutlined,
   BugOutlined,
   DeleteOutlined,
+  LoginOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 
 const { Title, Text } = Typography;
@@ -108,6 +110,15 @@ export default function CrawlerTaskPage() {
 
   const [startModalOpen, setStartModalOpen] = useState(false);
   const [form] = Form.useForm<StartCrawlerFormValues>();
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginStep, setLoginStep] = useState(0);
+  const [loginPhone, setLoginPhone] = useState("");
+  const [loginCode, setLoginCode] = useState("");
+  const [loginSessionId, setLoginSessionId] = useState("");
+  const [loginPhoneMasked, setLoginPhoneMasked] = useState("");
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [loginTip, setLoginTip] = useState("");
+  const [cookieImporting, setCookieImporting] = useState(false);
   const selectedCityNames: string[] = Form.useWatch("city_names", form) || [];
   const [cityKeyword, setCityKeyword] = useState("");
   const [cityOptions, setCityOptions] = useState<CityOption[]>([]);
@@ -294,6 +305,126 @@ export default function CrawlerTaskPage() {
       refreshAll();
     } catch (e: unknown) {
       message.error(getErrorMessage(e, "删除失败"));
+    }
+  };
+
+  const openDongchediLogin = () => {
+    setLoginStep(0);
+    setLoginPhone("");
+    setLoginCode("");
+    setLoginSessionId("");
+    setLoginPhoneMasked("");
+    setLoginTip("");
+    setLoginModalOpen(true);
+  };
+
+  const closeDongchediLogin = () => {
+    const sessionId = loginSessionId;
+    setLoginModalOpen(false);
+    if (sessionId) {
+      void api
+        .post("/crawl-tasks/dongchedi-login/cancel", { session_id: sessionId })
+        .catch(() => undefined);
+      setLoginSessionId("");
+    }
+  };
+
+  const sendDongchediCode = async () => {
+    const phone = loginPhone.trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) {
+      message.warning("请输入正确的 11 位手机号");
+      return;
+    }
+    setLoginSubmitting(true);
+    setLoginTip("");
+    try {
+      const res = await api.post(
+        "/crawl-tasks/dongchedi-login/start",
+        { phone },
+        { timeout: 70000 }
+      );
+      if (res.data?.session_id) {
+        setLoginSessionId(res.data.session_id);
+        setLoginPhoneMasked(res.data.phone_masked || "");
+        setLoginStep(1);
+        setLoginTip(res.data.message || "验证码已发送，请查看手机短信");
+        message.success("验证码已发送");
+      } else {
+        const text = res.data?.message || "发送验证码失败";
+        setLoginTip(text);
+        message.error(text);
+      }
+    } catch (e: unknown) {
+      const text = getErrorMessage(e, "发送验证码失败");
+      setLoginTip(text);
+      message.error(text);
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const verifyDongchediCode = async () => {
+    if (!loginSessionId) {
+      setLoginStep(0);
+      return;
+    }
+    const code = loginCode.trim();
+    if (!/^\d{4,6}$/.test(code)) {
+      message.warning("请输入 4-6 位数字验证码");
+      return;
+    }
+    setLoginSubmitting(true);
+    setLoginTip("");
+    try {
+      const res = await api.post(
+        "/crawl-tasks/dongchedi-login/verify",
+        { session_id: loginSessionId, code },
+        { timeout: 70000 }
+      );
+      if (res.data?.status === "success") {
+        setLoginSessionId("");
+        setLoginModalOpen(false);
+        message.success(res.data.message || "懂车帝登录成功，Cookie 已保存到服务器");
+        refreshAll();
+      } else {
+        const text = res.data?.message || "验证失败，请检查验证码";
+        setLoginTip(text);
+        message.error(text);
+      }
+    } catch (e: unknown) {
+      const text = getErrorMessage(e, "验证失败");
+      setLoginTip(text);
+      message.error(text);
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const resetLoginPhone = () => {
+    const sessionId = loginSessionId;
+    if (sessionId) {
+      void api
+        .post("/crawl-tasks/dongchedi-login/cancel", { session_id: sessionId })
+        .catch(() => undefined);
+    }
+    setLoginSessionId("");
+    setLoginCode("");
+    setLoginTip("");
+    setLoginStep(0);
+  };
+
+  const importCookieFile = async (file: File) => {
+    setCookieImporting(true);
+    try {
+      const text = await file.text();
+      const res = await api.post("/crawl-tasks/cookie-pool/import", { content: text });
+      message.success(res.data?.message || "Cookie 导入成功");
+      refreshAll();
+      setLoginModalOpen(false);
+    } catch (e: unknown) {
+      message.error(getErrorMessage(e, "导入 Cookie 失败"));
+    } finally {
+      setCookieImporting(false);
     }
   };
 
@@ -550,6 +681,33 @@ export default function CrawlerTaskPage() {
           </Text>
         </div>
       )}
+      {cookiePoolStats && cookiePoolStats.active_count === 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{
+            marginBottom: 24,
+            background: "rgba(245, 158, 11, 0.12)",
+            border: "1px solid rgba(245, 158, 11, 0.35)",
+          }}
+          message={<Text style={{ color: "#fbbf24" }}>当前还没有可用的懂车帝登录 Cookie</Text>}
+          description={
+            <Text style={{ color: "#cbd5e1" }}>
+              懂车帝二手车列表页需要登录后才能访问。点击右侧按钮，在本站输入手机号和验证码，服务器会自动打开懂车帝登录弹窗并保存 Cookie。
+            </Text>
+          }
+          action={
+            <Button
+              type="primary"
+              icon={<LoginOutlined />}
+              onClick={openDongchediLogin}
+              style={gradientButtonStyle}
+            >
+              登录懂车帝
+            </Button>
+          }
+        />
+      )}
 
       {/* 任务列表 */}
       <Card
@@ -557,6 +715,17 @@ export default function CrawlerTaskPage() {
         title={<Text style={{ color: "#f1f5f9", fontSize: 16, fontWeight: 600 }}>任务列表</Text>}
         extra={
           <Space>
+            <Button
+              icon={<LoginOutlined />}
+              onClick={openDongchediLogin}
+              style={{
+                background: "rgba(34, 211, 238, 0.1)",
+                border: "1px solid rgba(34, 211, 238, 0.3)",
+                color: "#22d3ee",
+              }}
+            >
+              登录懂车帝 / 导入 Cookie
+            </Button>
             <Button
               icon={<ReloadOutlined />}
               onClick={refreshAll}
@@ -612,8 +781,8 @@ export default function CrawlerTaskPage() {
             end_page: 1,
             write_local_db: true,
             write_cloud_db: false,
-            headless: false,
-            use_cookie_pool: false,
+            headless: true,
+            use_cookie_pool: true,
             cookie_pool_dir: "",
             city_names: [],
           }}
@@ -762,6 +931,164 @@ export default function CrawlerTaskPage() {
             </Button>
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={
+          <Text style={{ color: "#f1f5f9" }}>
+            <LoginOutlined style={{ marginRight: 8, color: "#22d3ee" }} />
+            懂车帝登录 / 导入 Cookie
+          </Text>
+        }
+        open={loginModalOpen}
+        onCancel={closeDongchediLogin}
+        footer={null}
+        width={520}
+        maskClosable={false}
+        styles={{
+          header: { background: "#0f172a", borderBottom: "1px solid rgba(148, 163, 184, 0.1)" },
+          body: { background: "#0f172a" },
+          mask: { background: "rgba(0, 0, 0, 0.7)" },
+        }}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{
+            marginBottom: 16,
+            background: "rgba(34, 211, 238, 0.1)",
+            border: "1px solid rgba(34, 211, 238, 0.3)",
+          }}
+          message={<Text style={{ color: "#7dd3fc" }}>不需要手动去懂车帝导出 Cookie</Text>}
+          description={
+            <Text style={{ color: "#cbd5e1", fontSize: 13 }}>
+              后端会在服务器里打开懂车帝登录弹窗并填好手机号。你只需要在这里输入收到的短信验证码，验证通过后 Cookie 会自动保存到服务器 Cookie 池。
+            </Text>
+          }
+        />
+        <Steps
+          size="small"
+          current={loginStep}
+          style={{ margin: "18px 0" }}
+          items={[{ title: "输入手机号" }, { title: "验证并保存 Cookie" }]}
+        />
+        {loginStep === 0 ? (
+          <Form
+            layout="vertical"
+            onFinish={() => {
+              void sendDongchediCode();
+            }}
+          >
+            <Form.Item label={<Text style={{ color: "#94a3b8" }}>手机号</Text>} required>
+              <Input
+                size="large"
+                value={loginPhone}
+                onChange={(e) =>
+                  setLoginPhone(e.target.value.replace(/\D/g, "").slice(0, 11))
+                }
+                placeholder="请输入 11 位手机号"
+                maxLength={11}
+                inputMode="numeric"
+                autoComplete="tel"
+                style={{ background: "rgba(15, 23, 42, 0.6)" }}
+              />
+            </Form.Item>
+            <Button
+              type="primary"
+              htmlType="submit"
+              block
+              loading={loginSubmitting}
+              style={gradientButtonStyle}
+            >
+              发送验证码
+            </Button>
+          </Form>
+        ) : (
+          <Form
+            layout="vertical"
+            onFinish={() => {
+              void verifyDongchediCode();
+            }}
+          >
+            <div style={{ marginBottom: 14 }}>
+              <Text style={{ color: "#94a3b8" }}>验证码已发送至：</Text>
+              <Text style={{ color: "#e2e8f0", fontWeight: 600 }}>
+                {loginPhoneMasked || "你的手机号"}
+              </Text>
+            </div>
+            <Form.Item label={<Text style={{ color: "#94a3b8" }}>短信验证码</Text>} required>
+              <Input
+                size="large"
+                value={loginCode}
+                onChange={(e) =>
+                  setLoginCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="请输入短信验证码"
+                maxLength={6}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                style={{ background: "rgba(15, 23, 42, 0.6)" }}
+              />
+            </Form.Item>
+            {loginTip && (
+              <Alert
+                type="info"
+                showIcon
+                message={<Text style={{ color: "#cbd5e1" }}>{loginTip}</Text>}
+                style={{
+                  marginBottom: 14,
+                  background: "rgba(15, 23, 42, 0.6)",
+                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                }}
+              />
+            )}
+            <Button
+              type="primary"
+              htmlType="submit"
+              block
+              loading={loginSubmitting}
+              style={gradientButtonStyle}
+            >
+              验证并保存 Cookie
+            </Button>
+            <Button
+              type="link"
+              block
+              onClick={resetLoginPhone}
+              disabled={loginSubmitting}
+              style={{ color: "#94a3b8", marginTop: 6 }}
+            >
+              换个手机号重新发送
+            </Button>
+          </Form>
+        )}
+        <Divider style={{ borderColor: "rgba(148, 163, 184, 0.15)", color: "#64748b" }}>
+          或者
+        </Divider>
+        <Upload
+          accept=".json"
+          showUploadList={false}
+          beforeUpload={(file) => {
+            void importCookieFile(file);
+            return false;
+          }}
+        >
+          <Button
+            block
+            loading={cookieImporting}
+            icon={<UploadOutlined />}
+            style={{
+              background: "rgba(148, 163, 184, 0.1)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+              color: "#cbd5e1",
+            }}
+          >
+            导入 Cookie JSON 文件（备用）
+          </Button>
+        </Upload>
+        <Text style={{ display: "block", marginTop: 8, color: "#64748b", fontSize: 12 }}>
+          支持 Playwright storage_state 格式，文件里需要包含 dongchedi.com 域名的 Cookie；导入后同样保存到服务器 Cookie 池。
+        </Text>
       </Modal>
 
       <Modal

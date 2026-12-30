@@ -159,8 +159,9 @@ MongoDB 常用集合：
 
 - 城市、起始页、结束页配置
 - 写入数据库目标配置
-- 有头/无头浏览器开关，对应 Playwright 的 `headless=false/true`
-- Cookie 池开关
+- 有头/无头浏览器开关，对应 Playwright 的 `headless=false/true`（默认无头）
+- Cookie 池开关（默认启用）
+- 网站内懂车帝手机验证码登录、Cookie JSON 导入
 - 任务日志、取消任务、查看任务状态
 
 ### 图片抓取
@@ -236,7 +237,12 @@ Cookie 池目录默认是：
 backend/data/crawl/cookie_pool/
 ```
 
-手动新增一份 Cookie：
+懂车帝二手车列表页未登录会跳转到 `/login-required`，因此正式爬取前需要有登录 Cookie。网页端“爬虫任务”页面提供两种方式：
+
+1. **网站内手机号登录（推荐）**：点击“登录懂车帝”，输入手机号后，后端无头浏览器会打开懂车帝登录弹窗并自动填入手机号、点击获取验证码。用户在本站输入收到的验证码后，后端完成登录并把 Playwright `storage_state` 保存到 Cookie 池。验证码和 Cookie 不会返回给前端。
+2. **导入 Cookie JSON（备用）**：上传 Playwright `storage_state` 格式文件（或带 `domain` 的 Cookie 数组），文件里必须包含 `dongchedi.com` 域名的 Cookie。
+
+手动新增一份 Cookie（本地有桌面环境时也可以用）：
 
 ```bash
 cd backend
@@ -259,9 +265,10 @@ uv run python app/scripts/cookie_pool.py delete --name account1
 
 建议维护方式：
 
-- 每个账号保存成一个名字，例如 `account1`、`account2`。
-- 发现任务日志里频繁出现参数页需要 Cookie、登录页或空内容时，重新导入 Cookie。
+- 每个账号保存成一份 Cookie 文件；网站内登录会自动生成 `dongchedi_login_日期_时间_随机后缀.json`。
+- 发现任务日志里频繁出现参数页需要 Cookie、登录页或空内容时，重新登录或导入 Cookie。
 - 过期 Cookie 用 `delete` 删除，不要直接手改 JSON。
+- 如果懂车帝在发送验证码时要求滑块/安全验证，网页内会提示失败原因；此时可等风控解除后重试，或使用“导入 Cookie JSON 文件”备用入口。
 
 ## 买车意向与分布式锁
 

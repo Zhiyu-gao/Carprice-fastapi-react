@@ -5,6 +5,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "data")).resolve()
 DEFAULT_COOKIE_POOL_DIR = DATA_DIR / "crawl" / "cookie_pool"
@@ -123,4 +124,56 @@ def get_cookie_pool_stats(pool_dir: str | None = None) -> dict[str, Any]:
         "active_files": [path.name for path in active_files],
         "expired_files": [path.name for path in expired_files],
         "invalid_files": invalid_active + invalid_expired,
+    }
+
+
+def _validate_cookie_state(raw: Any) -> dict[str, Any] | list[Any]:
+    if isinstance(raw, dict):
+        cookies = raw.get("cookies")
+        if not isinstance(cookies, list) or not cookies:
+            raise ValueError("Cookie JSON 需要包含非空的 cookies 数组")
+    elif isinstance(raw, list):
+        cookies = raw
+        if not cookies:
+            raise ValueError("Cookie 列表不能为空")
+    else:
+        raise ValueError("Cookie JSON 格式不正确")
+
+    has_dongchedi_domain = False
+    for cookie in cookies:
+        if not isinstance(cookie, dict):
+            raise ValueError("cookies 数组里的每一项都必须是对象")
+        if not cookie.get("name") or not cookie.get("value"):
+            raise ValueError("每条 Cookie 都必须包含 name 和 value")
+        if "dongchedi.com" in str(cookie.get("domain", "")).lower():
+            has_dongchedi_domain = True
+    if not has_dongchedi_domain:
+        raise ValueError("Cookie 里没有 dongchedi.com 域名，不能用于懂车帝登录")
+    return raw
+
+
+def import_cookie_state(raw: Any) -> dict[str, Any]:
+    try:
+        validated = _validate_cookie_state(raw)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+    pool_dir = resolve_cookie_pool_dir()
+    filename = (
+        f"dongchedi_import_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        f"_{uuid4().hex[:6]}.json"
+    )
+    target = pool_dir / filename
+    target.write_text(json.dumps(validated, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+
+    stats = get_cookie_pool_stats(str(pool_dir))
+    return {
+        "status": "success",
+        "message": "Cookie 导入成功",
+        "cookie_file": target.name,
+        "cookie_stats": stats,
     }

@@ -1,3 +1,5 @@
+from typing import Any
+
 from app.deps import get_current_user
 from app.services.cookie_pool_service import get_cookie_pool_stats
 from app.services.crawl_task_service import (
@@ -7,6 +9,13 @@ from app.services.crawl_task_service import (
     list_tasks,
     read_task_log,
     start_task,
+)
+from app.services.dongchedi_login_service import (
+    LoginFlowError,
+    cancel_dongchedi_login,
+    import_cookie_file,
+    start_dongchedi_login,
+    verify_dongchedi_login,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -21,11 +30,28 @@ class StartTaskIn(BaseModel):
     end_page: int = 1
     write_local_db: bool = True
     write_cloud_db: bool = False
-    headless: bool = False
-    use_cookie_pool: bool = False
+    headless: bool = True
+    use_cookie_pool: bool = True
     cookie_pool_dir: str | None = None
     use_cookie_json: bool = False
     cookie_json_path: str | None = None
+
+
+class DongchediLoginStartIn(BaseModel):
+    phone: str = Field(..., min_length=11, max_length=11)
+
+
+class DongchediLoginVerifyIn(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=64)
+    code: str = Field(..., min_length=4, max_length=6)
+
+
+class DongchediLoginCancelIn(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=64)
+
+
+class CookieImportIn(BaseModel):
+    content: str | list[Any] | dict[str, Any]
 
 
 @router.get("")
@@ -57,6 +83,36 @@ def start_crawl_task(payload: StartTaskIn):
 @router.get("/cookie-pool/status")
 def get_cookie_pool_status(cookie_pool_dir: str | None = Query(default=None)):
     return get_cookie_pool_stats(cookie_pool_dir)
+
+
+@router.post("/dongchedi-login/start")
+def start_dongchedi_login_flow(payload: DongchediLoginStartIn):
+    try:
+        return start_dongchedi_login(payload.phone)
+    except LoginFlowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/dongchedi-login/verify")
+def verify_dongchedi_login_flow(payload: DongchediLoginVerifyIn):
+    try:
+        return verify_dongchedi_login(payload.session_id, payload.code)
+    except LoginFlowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/dongchedi-login/cancel")
+def cancel_dongchedi_login_flow(payload: DongchediLoginCancelIn):
+    cancel_dongchedi_login(payload.session_id)
+    return {"ok": True}
+
+
+@router.post("/cookie-pool/import")
+def import_cookie_pool_file(payload: CookieImportIn):
+    try:
+        return import_cookie_file(payload.content)
+    except LoginFlowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/{task_id}")
