@@ -132,11 +132,43 @@ def _captcha_visible(page) -> bool:
         return False
 
 
+def _fetch_captcha_asset(page, src: str | None, fallback_mime: str = "image/png") -> str:
+    if not src:
+        return ""
+    if src.startswith("data:"):
+        return src
+    try:
+        response = page.context.request.get(src, timeout=10000)
+        if response.ok:
+            encoded = base64.b64encode(response.body()).decode("ascii")
+            content_type = response.headers.get("content-type", fallback_mime).split(";")[0]
+            return f"data:{content_type};base64,{encoded}"
+    except Exception:
+        pass
+    return src
+
+
 def _capture_captcha(page) -> dict[str, Any]:
     box = page.locator(CAPTCHA_BOX_SELECTOR).first
     box.wait_for(state="visible", timeout=3000)
     box_box = box.bounding_box() or {"width": 380, "height": 384}
     image_bytes = box.screenshot(type="png")
+
+    main_img = page.locator("#captcha_verify_image").first
+    piece_img = page.locator("#captcha-verify_img_slide").first
+    wrapper = page.locator(".captcha-verify-image-slide-wrapper").first
+
+    main_box = main_img.bounding_box() or {"x": 470, "y": 325, "width": 340, "height": 212}
+    piece_box = piece_img.bounding_box() or {"x": 470, "y": 407.5, "width": 67.75, "height": 67.75}
+    wrapper_box = wrapper.bounding_box() or piece_box
+
+    main_width = float(main_box.get("width") or 340)
+    main_height = float(main_box.get("height") or 212)
+    piece_width = float(piece_box.get("width") or 67.75)
+    piece_height = float(piece_box.get("height") or 67.75)
+    piece_left = max(0.0, float(wrapper_box.get("x", main_box.get("x", 0))) - float(main_box.get("x", 0)))
+    piece_top = max(0.0, float(wrapper_box.get("y", main_box.get("y", 0))) - float(main_box.get("y", 0)))
+
     max_drag = 276.0
     try:
         track_box = page.locator(".dragger-box").first.bounding_box()
@@ -145,10 +177,24 @@ def _capture_captcha(page) -> dict[str, Any]:
             max_drag = max(0.0, float(track_box["width"]) - float(item_box["width"]))
     except Exception:
         pass
+
+    main_src = main_img.get_attribute("src")
+    piece_src = piece_img.get_attribute("src")
+    background = _fetch_captcha_asset(page, main_src, "image/jpeg")
+    piece = _fetch_captcha_asset(page, piece_src, "image/png")
+
     return {
         "image": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "background": background,
+        "piece": piece,
         "width": int(round(float(box_box.get("width", 380)))),
         "height": int(round(float(box_box.get("height", 384)))),
+        "main_width": round(main_width, 2),
+        "main_height": round(main_height, 2),
+        "piece_left": round(piece_left, 2),
+        "piece_top": round(piece_top, 2),
+        "piece_width": round(piece_width, 2),
+        "piece_height": round(piece_height, 2),
         "max_drag": round(max_drag, 1),
     }
 

@@ -1,5 +1,5 @@
 import { Alert, Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox, Steps, Divider, Upload, Slider } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, getErrorMessage } from "../api/client";
 import {
   PlayCircleOutlined,
@@ -130,9 +130,17 @@ const gradientButtonStyle: React.CSSProperties = {
 };
 
 interface LoginCaptcha {
-  image: string;
+  image?: string;
+  background?: string;
+  piece?: string;
   width: number;
   height: number;
+  main_width?: number;
+  main_height?: number;
+  piece_left?: number;
+  piece_top?: number;
+  piece_width?: number;
+  piece_height?: number;
   max_drag: number;
 }
 
@@ -158,6 +166,13 @@ export default function CrawlerTaskPage() {
   const [loginTip, setLoginTip] = useState("");
   const [loginCaptcha, setLoginCaptcha] = useState<LoginCaptcha | null>(null);
   const [loginCaptchaDistance, setLoginCaptchaDistance] = useState(0);
+  const [captchaDragging, setCaptchaDragging] = useState(false);
+  const captchaDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startDistance: number;
+    renderedWidth: number;
+  } | null>(null);
   const [cookieImporting, setCookieImporting] = useState(false);
   const selectedCityNames: string[] = Form.useWatch("city_names", form) || [];
   const [cityKeyword, setCityKeyword] = useState("");
@@ -424,6 +439,43 @@ export default function CrawlerTaskPage() {
     } finally {
       setLoginSubmitting(false);
     }
+  };
+
+  const handleCaptchaPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!loginCaptcha || loginSubmitting) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    captchaDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startDistance: loginCaptchaDistance,
+      renderedWidth: rect.width || 1,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setCaptchaDragging(true);
+  };
+
+  const handleCaptchaPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = captchaDragRef.current;
+    if (!drag || !loginCaptcha || drag.pointerId !== event.pointerId) return;
+    const mainWidth = loginCaptcha.main_width || 340;
+    const scale = mainWidth / drag.renderedWidth;
+    const nextDistance =
+      drag.startDistance + (event.clientX - drag.startX) * scale;
+    const maxDrag = loginCaptcha.max_drag || 276;
+    setLoginCaptchaDistance(Math.max(0, Math.min(maxDrag, nextDistance)));
+  };
+
+  const handleCaptchaPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = captchaDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    captchaDragRef.current = null;
+    setCaptchaDragging(false);
   };
 
   const submitDongchediCaptcha = async (action: "drag" | "refresh" = "drag") => {
@@ -1272,24 +1324,95 @@ export default function CrawlerTaskPage() {
               message={<Text style={{ color: "#fde68a" }}>懂车帝弹出了拼图安全验证</Text>}
               description={
                 <Text style={{ color: "#cbd5e1", fontSize: 13 }}>
-                  请查看下方懂车帝验证码截图，拖动滑块到合适位置，让拼图块和图案对齐，然后点击“提交拼图验证”。服务器会按你给出的距离同步拖动真实验证码。
+                  用鼠标或手指直接拖动下方图片里的拼图块，让拼图块和背景对应位置对齐；也可以拖动滑块微调。对齐后点击“提交拼图验证”，服务器会按你给出的位置同步拖动真实滑块。
                 </Text>
               }
             />
             {loginCaptcha ? (
               <div style={{ textAlign: "center", marginBottom: 12 }}>
-                <img
-                  src={loginCaptcha.image}
-                  alt="懂车帝拼图验证"
-                  style={{
-                    width: "100%",
-                    maxWidth: loginCaptcha.width || 380,
-                    borderRadius: 8,
-                    border: "1px solid rgba(148, 163, 184, 0.25)",
-                    userSelect: "none",
-                  }}
-                  draggable={false}
-                />
+                {loginCaptcha.background && loginCaptcha.piece ? (
+                  <div
+                    onPointerDown={handleCaptchaPointerDown}
+                    onPointerMove={handleCaptchaPointerMove}
+                    onPointerUp={handleCaptchaPointerEnd}
+                    onPointerCancel={handleCaptchaPointerEnd}
+                    style={{
+                      position: "relative",
+                      width: "100%",
+                      maxWidth: loginCaptcha.main_width || 340,
+                      aspectRatio: `${loginCaptcha.main_width || 340} / ${
+                        loginCaptcha.main_height || 212
+                      }`,
+                      margin: "0 auto",
+                      borderRadius: 8,
+                      overflow: "hidden",
+                      border: "1px solid rgba(148, 163, 184, 0.25)",
+                      cursor: loginSubmitting ? "not-allowed" : captchaDragging ? "grabbing" : "grab",
+                      touchAction: "none",
+                      userSelect: "none",
+                      background: "#0f172a",
+                    }}
+                  >
+                    <img
+                      src={loginCaptcha.background}
+                      alt="懂车帝拼图背景"
+                      draggable={false}
+                      style={{
+                        display: "block",
+                        width: "100%",
+                        height: "100%",
+                        pointerEvents: "none",
+                        userSelect: "none",
+                      }}
+                    />
+                    <img
+                      src={loginCaptcha.piece}
+                      alt="拖动拼图块"
+                      draggable={false}
+                      style={{
+                        position: "absolute",
+                        left: `${
+                          (((loginCaptcha.piece_left || 0) + loginCaptchaDistance) /
+                            (loginCaptcha.main_width || 340)) *
+                          100
+                        }%`,
+                        top: `${
+                          ((loginCaptcha.piece_top || 0) /
+                            (loginCaptcha.main_height || 212)) *
+                          100
+                        }%`,
+                        width: `${
+                          ((loginCaptcha.piece_width || 67.75) /
+                            (loginCaptcha.main_width || 340)) *
+                          100
+                        }%`,
+                        height: `${
+                          ((loginCaptcha.piece_height || 67.75) /
+                            (loginCaptcha.main_height || 212)) *
+                          100
+                        }%`,
+                        pointerEvents: "none",
+                        userSelect: "none",
+                        filter: captchaDragging
+                          ? "drop-shadow(0 0 6px rgba(34, 211, 238, 0.95))"
+                          : "drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45))",
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <img
+                    src={loginCaptcha.image}
+                    alt="懂车帝拼图验证"
+                    style={{
+                      width: "100%",
+                      maxWidth: loginCaptcha.width || 380,
+                      borderRadius: 8,
+                      border: "1px solid rgba(148, 163, 184, 0.25)",
+                      userSelect: "none",
+                    }}
+                    draggable={false}
+                  />
+                )}
                 <div style={{ padding: "10px 6px 0" }}>
                   <Slider
                     min={0}
