@@ -114,6 +114,16 @@ def seller_me(seller_token):
     return r.json()
 
 
+def pytest_collection_modifyitems(config, items):
+    """真实调用大模型的用例默认跳过，只有 RUN_LLM_TESTS=1 时才运行。"""
+    if os.environ.get("RUN_LLM_TESTS") == "1":
+        return
+    skip_llm = pytest.mark.skip(reason="set RUN_LLM_TESTS=1 to run real LLM tests")
+    for item in items:
+        if "llm" in item.keywords:
+            item.add_marker(skip_llm)
+
+
 @pytest.fixture()
 def marker():
     m = f"CI_TEST_{uuid.uuid4().hex[:12]}"

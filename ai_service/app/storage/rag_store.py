@@ -36,6 +36,7 @@ CHUNK_OVERLAP_CHARS = int(os.getenv("RAG_CHUNK_OVERLAP_CHARS", "80"))
 RAG_MIN_VECTOR_SCORE = float(os.getenv("RAG_MIN_VECTOR_SCORE", "0.25"))
 RAG_VECTOR_CANDIDATES = int(os.getenv("RAG_VECTOR_CANDIDATES", "20"))
 RAG_BM25_CANDIDATES = int(os.getenv("RAG_BM25_CANDIDATES", "20"))
+RAG_EMBEDDING_BATCH_SIZE = max(1, int(os.getenv("RAG_EMBEDDING_BATCH_SIZE", "10")))
 
 logger = logging.getLogger(__name__)
 RagDoc = dict[str, str | None]
@@ -153,22 +154,39 @@ def _chunk_text(
     return chunks
 
 
+def _is_embed_auth_error(exc: Exception) -> bool:
+    status = getattr(exc, "status_code", None)
+    text = str(exc).lower()
+    return status in (401, 403) or "invalid_api_key" in text or "authentication" in text
+
+
 def _embed_texts(texts: list[str]) -> list[list[float]]:
     global _EMBED_UNAVAILABLE
     if _EMBED_UNAVAILABLE:
         raise RuntimeError("embedding 服务不可用（本进程已跳过后续调用）")
+    if not texts:
+        return []
     client = _get_embed_client()
+    vectors: list[list[float]] = []
     try:
-        resp = client.embeddings.create(
-            model=EMBED_MODEL,
-            input=texts,
-        )
+        # DashScope 等 embedding 接口限制单批最多 10 条，超过会直接报 400；这里统一分批调用。
+        for start in range(0, len(texts), RAG_EMBEDDING_BATCH_SIZE):
+            batch = texts[start : start + RAG_EMBEDDING_BATCH_SIZE]
+            resp = client.embeddings.create(
+                model=EMBED_MODEL,
+                input=batch,
+            )
+            ordered = sorted(resp.data, key=lambda item: getattr(item, "index", 0))
+            vectors.extend(d.embedding for d in ordered)
     except Exception as exc:  # noqa: BLE001
-        # Key 无效/网络不通时标记为不可用，后续直接走 BM25 关键词检索，避免每次请求都等 401
-        _EMBED_UNAVAILABLE = True
-        logger.warning("embedding 调用失败，后续检索退化为 BM25 关键词模式: %s", exc)
+        # 只有 Key 无效/无权限才永久降级，避免每次请求都等 401；临时网络或限流错误下次仍会重试。
+        if _is_embed_auth_error(exc):
+            _EMBED_UNAVAILABLE = True
+            logger.warning("embedding 鉴权失败，后续检索退化为 BM25 关键词模式: %s", exc)
+        else:
+            logger.warning("embedding 调用失败，本次降级为 BM25 关键词检索: %s", exc)
         raise
-    return [d.embedding for d in resp.data]
+    return vectors
 
 
 def _ensure_collection(vector_size: int) -> None:
