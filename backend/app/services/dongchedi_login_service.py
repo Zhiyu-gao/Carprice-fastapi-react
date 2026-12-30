@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import math
 import os
 import queue
 import re
@@ -58,6 +60,7 @@ SESSION_TTL_SECONDS = 600
 MAX_ACTIVE_SESSIONS = 3
 PHONE_PATTERN = re.compile(r"^1[3-9]\d{9}$")
 CODE_PATTERN = re.compile(r"^\d{4,6}$")
+CAPTCHA_BOX_SELECTOR = "#vc_captcha_box"
 
 
 class LoginFlowError(Exception):
@@ -119,6 +122,181 @@ def _read_login_error(page) -> str:
         except Exception:
             continue
     return ""
+
+
+def _captcha_visible(page) -> bool:
+    try:
+        box = page.locator(CAPTCHA_BOX_SELECTOR).first
+        return box.is_visible(timeout=300)
+    except Exception:
+        return False
+
+
+def _capture_captcha(page) -> dict[str, Any]:
+    box = page.locator(CAPTCHA_BOX_SELECTOR).first
+    box.wait_for(state="visible", timeout=3000)
+    box_box = box.bounding_box() or {"width": 380, "height": 384}
+    image_bytes = box.screenshot(type="png")
+    max_drag = 276.0
+    try:
+        track_box = page.locator(".dragger-box").first.bounding_box()
+        item_box = page.locator(".dragger-item").first.bounding_box()
+        if track_box and item_box:
+            max_drag = max(0.0, float(track_box["width"]) - float(item_box["width"]))
+    except Exception:
+        pass
+    return {
+        "image": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "width": int(round(float(box_box.get("width", 380)))),
+        "height": int(round(float(box_box.get("height", 384)))),
+        "max_drag": round(max_drag, 1),
+    }
+
+
+def _drag_captcha(page, distance: float) -> None:
+    track = page.locator(".dragger-box").first.bounding_box()
+    handle = page.locator(".dragger-item").first.bounding_box()
+    if not track or not handle:
+        raise LoginFlowError("验证码滑块未加载，请刷新验证码后重试")
+    max_drag = max(0.0, float(track["width"]) - float(handle["width"]))
+    distance = max(0.0, min(float(distance), max_drag))
+    start_x = float(handle["x"]) + float(handle["width"]) / 2.0
+    start_y = float(handle["y"]) + float(handle["height"]) / 2.0
+
+    page.mouse.move(start_x, start_y)
+    page.wait_for_timeout(120)
+    page.mouse.down()
+    steps = max(14, int(distance / 5))
+    for index in range(1, steps + 1):
+        progress = index / steps
+        eased = 1.0 - (1.0 - progress) ** 2
+        x = start_x + distance * eased
+        jitter = math.sin(progress * math.pi) * 1.2 + (0.4 if index % 2 else -0.4)
+        page.mouse.move(x, start_y + jitter, steps=2)
+        page.wait_for_timeout(9)
+    page.wait_for_timeout(160)
+    page.mouse.move(start_x + distance, start_y, steps=4)
+    page.wait_for_timeout(120)
+    page.mouse.up()
+
+
+def _wait_for_code_sent(page, send_button, timeout: float = 12.0) -> str:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _captcha_visible(page):
+            return "captcha"
+        error = _read_login_error(page)
+        if error:
+            return "error:" + error
+        try:
+            button_text = send_button.inner_text(timeout=500)
+        except Exception:
+            button_text = ""
+        if _looks_code_sent(button_text):
+            return "sent"
+        page.wait_for_timeout(400)
+    return "timeout"
+
+
+def _wait_for_code_after_captcha(page, send_button) -> str:
+    page.wait_for_timeout(900)
+    if _captcha_visible(page):
+        return "captcha"
+    try:
+        button_text = send_button.inner_text(timeout=500)
+        if not _looks_code_sent(button_text):
+            send_button.click(timeout=3000)
+    except Exception:
+        pass
+    return _wait_for_code_sent(page, send_button, timeout=12.0)
+
+
+def _run_captcha_stage(session: "_LoginSession", page) -> str | None:
+    """等待前端提交拖动距离或刷新指令，返回 code_sent 或 None。"""
+    while not session.expired:
+        timeout = max(1.0, session.expires_at - time.time())
+        try:
+            command, payload, reply_queue = session.inbox.get(timeout=timeout)
+        except queue.Empty:
+            break
+
+        if command == "cancel":
+            return None
+
+        if command == "refresh":
+            try:
+                page.locator(".vc-captcha-refresh").first.click(timeout=3000)
+                page.wait_for_timeout(1200)
+                captcha = _capture_captcha(page)
+                reply_queue.put(
+                    {
+                        "status": "captcha_required",
+                        "message": "已换一张验证图片，请重新拖动对齐",
+                        "captcha": captcha,
+                    }
+                )
+            except Exception:
+                reply_queue.put({"status": "failed", "message": "验证码刷新失败，请重新发送验证码"})
+                return None
+            continue
+
+        if command != "captcha":
+            continue
+
+        try:
+            _drag_captcha(page, float(payload))
+        except LoginFlowError as exc:
+            reply_queue.put({"status": "failed", "message": str(exc)})
+            return None
+        except Exception:
+            reply_queue.put({"status": "failed", "message": "拖动验证失败，请重新发送验证码"})
+            return None
+
+        page.wait_for_timeout(1200)
+        if _captcha_visible(page):
+            page.wait_for_timeout(1200)
+        if _captcha_visible(page):
+            message = _read_login_error(page) or "还没有对齐，请根据新截图再试一次"
+            try:
+                captcha = _capture_captcha(page)
+            except Exception:
+                reply_queue.put({"status": "failed", "message": "验证码状态异常，请重新发送验证码"})
+                return None
+            reply_queue.put({"status": "captcha_required", "message": message, "captcha": captcha})
+            continue
+
+        send_button = page.locator("button.login-suffix").first
+        outcome = _wait_for_code_after_captcha(page, send_button)
+        if outcome == "sent":
+            reply_queue.put(
+                {
+                    "status": "code_sent",
+                    "session_id": session.session_id,
+                    "phone_masked": session.phone_masked,
+                    "message": "验证通过，验证码已发送，请查看手机短信",
+                }
+            )
+            return "code_sent"
+        if outcome == "captcha":
+            try:
+                captcha = _capture_captcha(page)
+            except Exception:
+                reply_queue.put({"status": "failed", "message": "验证码状态异常，请重新发送验证码"})
+                return None
+            reply_queue.put(
+                {
+                    "status": "captcha_required",
+                    "message": "还需要再完成一次拼图验证",
+                    "captcha": captcha,
+                }
+            )
+            continue
+        if outcome.startswith("error:"):
+            reply_queue.put({"status": "failed", "message": outcome[len("error:"):]})
+        else:
+            reply_queue.put({"status": "failed", "message": "验证通过，但验证码发送未确认成功，请重新发送验证码"})
+        return None
+    return None
 
 
 def _looks_code_sent(button_text: str) -> bool:
@@ -254,26 +432,33 @@ def _login_worker(session: _LoginSession) -> None:
                 raise LoginFlowError("手机号未通过懂车帝校验，请检查后重试")
             send_button.click(timeout=5000)
 
-            deadline = time.time() + 10
-            code_sent = False
-            while time.time() < deadline:
-                error = _read_login_error(page)
-                if error:
-                    raise LoginFlowError(error)
-                if _looks_code_sent(send_button.inner_text()):
-                    code_sent = True
-                    break
-                page.wait_for_timeout(400)
-
-            if not code_sent:
+            outcome = _wait_for_code_sent(page, send_button, timeout=12.0)
+            if outcome == "sent":
+                session.events.put(
+                    {
+                        "type": "ready",
+                        "message": "验证码已发送，请查看手机短信",
+                    }
+                )
+            elif outcome == "captcha":
+                try:
+                    captcha = _capture_captcha(page)
+                except Exception:
+                    raise LoginFlowError("验证码已弹出但截图失败，请稍后重试") from None
+                session.events.put(
+                    {
+                        "type": "captcha_required",
+                        "message": "懂车帝要求先完成拼图安全验证，请拖动下方滑块对齐后提交",
+                        "captcha": captcha,
+                    }
+                )
+                stage = _run_captcha_stage(session, page)
+                if stage != "code_sent":
+                    return
+            elif outcome.startswith("error:"):
+                raise LoginFlowError(outcome[len("error:"):])
+            else:
                 raise LoginFlowError("验证码发送未确认成功，请稍后重试")
-
-            session.events.put(
-                {
-                    "type": "ready",
-                    "message": "验证码已发送，请查看手机短信",
-                }
-            )
 
             while not session.expired:
                 timeout = max(1.0, session.expires_at - time.time())
@@ -340,9 +525,20 @@ def start_dongchedi_login(phone: str) -> dict[str, Any]:
         _close_session(session.session_id)
         raise LoginFlowError("发送验证码超时，请稍后重试或改用 Cookie 文件导入") from None
 
-    if event.get("type") != "ready":
+    event_type = event.get("type")
+    if event_type not in {"ready", "captcha_required"}:
         _close_session(session.session_id)
         raise LoginFlowError(str(event.get("message") or "发送验证码失败"))
+
+    if event_type == "captcha_required":
+        return {
+            "session_id": session.session_id,
+            "status": "captcha_required",
+            "phone_masked": session.phone_masked,
+            "message": str(event.get("message") or "请完成拼图安全验证"),
+            "captcha": event.get("captcha"),
+            "expires_in": SESSION_TTL_SECONDS,
+        }
 
     return {
         "session_id": session.session_id,
@@ -351,6 +547,42 @@ def start_dongchedi_login(phone: str) -> dict[str, Any]:
         "message": str(event.get("message") or "验证码已发送"),
         "expires_in": SESSION_TTL_SECONDS,
     }
+
+
+def submit_dongchedi_captcha(
+    session_id: str,
+    distance: float = 0.0,
+    action: str = "drag",
+) -> dict[str, Any]:
+    session_id = (session_id or "").strip()
+    action = (action or "drag").strip()
+    if action not in {"drag", "refresh"}:
+        raise LoginFlowError("不支持的验证码操作")
+    if action == "drag":
+        try:
+            distance_value = float(distance)
+        except (TypeError, ValueError):
+            raise LoginFlowError("滑块拖动距离不合法") from None
+        if distance_value < 0 or distance_value > 400:
+            raise LoginFlowError("滑块拖动距离不合法")
+    else:
+        distance_value = 0.0
+
+    with _sessions_lock:
+        _cleanup_expired_sessions_locked()
+        session = _sessions.get(session_id)
+    if not session:
+        raise LoginFlowError("登录会话不存在或已过期，请重新发送验证码")
+
+    reply_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+    session.inbox.put(("captcha" if action == "drag" else "refresh", distance_value, reply_queue))
+    try:
+        result = reply_queue.get(timeout=35)
+    except queue.Empty:
+        result = {"status": "failed", "message": "验证码验证超时，请重新发送验证码"}
+    if result.get("status") == "failed":
+        _close_session(session_id)
+    return result
 
 
 def verify_dongchedi_login(session_id: str, code: str) -> dict[str, Any]:

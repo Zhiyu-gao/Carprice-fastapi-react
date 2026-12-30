@@ -1,4 +1,4 @@
-import { Alert, Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox, Steps, Divider, Upload } from "antd";
+import { Alert, Card, Table, Tag, Button, Space, message, Modal, Form, Input, Typography, Row, Col, Statistic, Switch, Checkbox, Steps, Divider, Upload, Slider } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { api, getErrorMessage } from "../api/client";
 import {
@@ -129,6 +129,13 @@ const gradientButtonStyle: React.CSSProperties = {
   fontWeight: 600,
 };
 
+interface LoginCaptcha {
+  image: string;
+  width: number;
+  height: number;
+  max_drag: number;
+}
+
 export default function CrawlerTaskPage() {
   const [tasks, setTasks] = useState<CrawlerTask[]>([]);
   const [loading, setLoading] = useState(false);
@@ -149,6 +156,8 @@ export default function CrawlerTaskPage() {
   const [loginPhoneMasked, setLoginPhoneMasked] = useState("");
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginTip, setLoginTip] = useState("");
+  const [loginCaptcha, setLoginCaptcha] = useState<LoginCaptcha | null>(null);
+  const [loginCaptchaDistance, setLoginCaptchaDistance] = useState(0);
   const [cookieImporting, setCookieImporting] = useState(false);
   const selectedCityNames: string[] = Form.useWatch("city_names", form) || [];
   const [cityKeyword, setCityKeyword] = useState("");
@@ -358,6 +367,8 @@ export default function CrawlerTaskPage() {
     setLoginSessionId("");
     setLoginPhoneMasked("");
     setLoginTip("");
+    setLoginCaptcha(null);
+    setLoginCaptchaDistance(0);
     setLoginModalOpen(true);
   };
 
@@ -389,9 +400,18 @@ export default function CrawlerTaskPage() {
       if (res.data?.session_id) {
         setLoginSessionId(res.data.session_id);
         setLoginPhoneMasked(res.data.phone_masked || "");
-        setLoginStep(1);
-        setLoginTip(res.data.message || "验证码已发送，请查看手机短信");
-        message.success("验证码已发送");
+        if (res.data.status === "captcha_required" && res.data.captcha) {
+          setLoginCaptcha(res.data.captcha);
+          setLoginCaptchaDistance(0);
+          setLoginStep(1);
+          setLoginTip(res.data.message || "请完成拼图安全验证");
+          message.info("懂车帝要求先完成拼图验证");
+        } else {
+          setLoginCaptcha(null);
+          setLoginStep(2);
+          setLoginTip(res.data.message || "验证码已发送，请查看手机短信");
+          message.success("验证码已发送");
+        }
       } else {
         const text = res.data?.message || "发送验证码失败";
         setLoginTip(text);
@@ -399,6 +419,53 @@ export default function CrawlerTaskPage() {
       }
     } catch (e: unknown) {
       const text = getErrorMessage(e, "发送验证码失败");
+      setLoginTip(text);
+      message.error(text);
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const submitDongchediCaptcha = async (action: "drag" | "refresh" = "drag") => {
+    if (!loginSessionId) {
+      setLoginStep(0);
+      return;
+    }
+    if (action === "drag" && !loginCaptcha) {
+      setLoginStep(0);
+      return;
+    }
+    setLoginSubmitting(true);
+    setLoginTip("");
+    try {
+      const res = await api.post(
+        "/crawl-tasks/dongchedi-login/captcha",
+        {
+          session_id: loginSessionId,
+          action,
+          distance: action === "drag" ? loginCaptchaDistance : 0,
+        },
+        { timeout: 70000 }
+      );
+      if (res.data?.status === "code_sent") {
+        setLoginCaptcha(null);
+        setLoginStep(2);
+        setLoginTip(res.data.message || "验证码已发送，请查看手机短信");
+        message.success("验证通过，验证码已发送");
+      } else if (res.data?.status === "captcha_required" && res.data.captcha) {
+        setLoginCaptcha(res.data.captcha);
+        setLoginCaptchaDistance(0);
+        setLoginStep(1);
+        const text = res.data.message || "还没有对齐，请再试一次";
+        setLoginTip(text);
+        message.warning(text);
+      } else {
+        const text = res.data?.message || "拼图验证失败，请重新发送验证码";
+        setLoginTip(text);
+        message.error(text);
+      }
+    } catch (e: unknown) {
+      const text = getErrorMessage(e, "拼图验证失败");
       setLoginTip(text);
       message.error(text);
     } finally {
@@ -454,6 +521,8 @@ export default function CrawlerTaskPage() {
     setLoginSessionId("");
     setLoginCode("");
     setLoginTip("");
+    setLoginCaptcha(null);
+    setLoginCaptchaDistance(0);
     setLoginStep(0);
   };
 
@@ -1161,7 +1230,7 @@ export default function CrawlerTaskPage() {
           size="small"
           current={loginStep}
           style={{ margin: "18px 0" }}
-          items={[{ title: "输入手机号" }, { title: "验证并保存 Cookie" }]}
+          items={[{ title: "输入手机号" }, { title: "完成拼图验证" }, { title: "输入验证码" }]}
         />
         {loginStep === 0 ? (
           <Form
@@ -1194,6 +1263,114 @@ export default function CrawlerTaskPage() {
               发送验证码
             </Button>
           </Form>
+        ) : loginStep === 1 ? (
+          <div>
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={<Text style={{ color: "#fde68a" }}>懂车帝弹出了拼图安全验证</Text>}
+              description={
+                <Text style={{ color: "#cbd5e1", fontSize: 13 }}>
+                  请查看下方懂车帝验证码截图，拖动滑块到合适位置，让拼图块和图案对齐，然后点击“提交拼图验证”。服务器会按你给出的距离同步拖动真实验证码。
+                </Text>
+              }
+            />
+            {loginCaptcha ? (
+              <div style={{ textAlign: "center", marginBottom: 12 }}>
+                <img
+                  src={loginCaptcha.image}
+                  alt="懂车帝拼图验证"
+                  style={{
+                    width: "100%",
+                    maxWidth: loginCaptcha.width || 380,
+                    borderRadius: 8,
+                    border: "1px solid rgba(148, 163, 184, 0.25)",
+                    userSelect: "none",
+                  }}
+                  draggable={false}
+                />
+                <div style={{ padding: "10px 6px 0" }}>
+                  <Slider
+                    min={0}
+                    max={Math.max(1, Math.round(loginCaptcha.max_drag || 276))}
+                    value={loginCaptchaDistance}
+                    onChange={(value) => setLoginCaptchaDistance(Number(value))}
+                    disabled={loginSubmitting}
+                    tooltip={{ formatter: null }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      color: "#64748b",
+                      fontSize: 12,
+                      marginTop: -4,
+                    }}
+                  >
+                    <span>← 起始位置</span>
+                    <span>
+                      已拖动 {Math.round(loginCaptchaDistance)} /{" "}
+                      {Math.round(loginCaptcha.max_drag || 276)} 像素
+                    </span>
+                    <span>最右 →</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <Alert
+                type="info"
+                showIcon
+                message={<Text style={{ color: "#cbd5e1" }}>验证码截图加载失败，请换一张或重新发送</Text>}
+                style={{ marginBottom: 12 }}
+              />
+            )}
+            {loginTip && (
+              <Alert
+                type="info"
+                showIcon
+                message={<Text style={{ color: "#cbd5e1" }}>{loginTip}</Text>}
+                style={{
+                  marginBottom: 12,
+                  background: "rgba(15, 23, 42, 0.6)",
+                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                }}
+              />
+            )}
+            <Button
+              type="primary"
+              block
+              loading={loginSubmitting}
+              disabled={!loginCaptcha}
+              onClick={() => {
+                void submitDongchediCaptcha("drag");
+              }}
+              style={gradientButtonStyle}
+            >
+              提交拼图验证并发送验证码
+            </Button>
+            <Space style={{ width: "100%", justifyContent: "center", marginTop: 8 }}>
+              <Button
+                type="link"
+                loading={loginSubmitting}
+                disabled={!loginCaptcha}
+                onClick={() => {
+                  void submitDongchediCaptcha("refresh");
+                }}
+                style={{ color: "#94a3b8" }}
+              >
+                换一张
+              </Button>
+              <Button
+                type="link"
+                disabled={loginSubmitting}
+                onClick={resetLoginPhone}
+                style={{ color: "#94a3b8" }}
+              >
+                换个手机号重新发送
+              </Button>
+            </Space>
+          </div>
         ) : (
           <Form
             layout="vertical"

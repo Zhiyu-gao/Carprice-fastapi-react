@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from app.deps import get_current_user
 from app.services.cookie_health_service import get_cookie_health, get_recent_cookie_health
@@ -16,6 +16,7 @@ from app.services.dongchedi_login_service import (
     cancel_dongchedi_login,
     import_cookie_file,
     start_dongchedi_login,
+    submit_dongchedi_captcha,
     verify_dongchedi_login,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -49,6 +50,12 @@ class DongchediLoginVerifyIn(BaseModel):
 
 class DongchediLoginCancelIn(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=64)
+
+
+class DongchediLoginCaptchaIn(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=64)
+    action: Literal["drag", "refresh"] = "drag"
+    distance: float = Field(default=0, ge=0, le=400)
 
 
 class CookieImportIn(BaseModel):
@@ -116,6 +123,18 @@ def start_dongchedi_login_flow(payload: DongchediLoginStartIn):
 def verify_dongchedi_login_flow(payload: DongchediLoginVerifyIn):
     try:
         return verify_dongchedi_login(payload.session_id, payload.code)
+    except LoginFlowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/dongchedi-login/captcha")
+def submit_dongchedi_captcha_flow(payload: DongchediLoginCaptchaIn):
+    try:
+        return submit_dongchedi_captcha(
+            payload.session_id,
+            distance=payload.distance,
+            action=payload.action,
+        )
     except LoginFlowError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

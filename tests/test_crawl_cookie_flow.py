@@ -90,3 +90,22 @@ def test_cookie_pool_health_shape(admin_token):
     assert "expiring_soon_count" in data
     assert "check_interval_hours" in data
     assert isinstance(data.get("cookies"), list)
+
+
+def test_dongchedi_captcha_rejects_unknown_session(admin_token):
+    headers = auth(admin_token)
+    r = requests.post(
+        f"{API}/crawl-tasks/dongchedi-login/captcha",
+        json={"session_id": "not-exist", "action": "drag", "distance": 100},
+        headers=headers,
+        timeout=10,
+    )
+    assert r.status_code == 400
+    assert "不存在或已过期" in r.json().get("detail", "")
+    r = requests.post(
+        f"{API}/crawl-tasks/dongchedi-login/captcha",
+        json={"session_id": "not-exist", "action": "drag", "distance": 999},
+        headers=headers,
+        timeout=10,
+    )
+    assert r.status_code in (400, 422)
