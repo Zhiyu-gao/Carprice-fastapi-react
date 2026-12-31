@@ -1,0 +1,20 @@
+# Carprice 二手车智能平台
+
+> Carprice 是一个二手车智能平台，覆盖车源数据采集、价格预测、AI 问答、论坛私信、数据可视化大屏，以及 React 网页端与移动端统一展示。
+
+## 核心事实
+- 项目名称：Carprice 二手车智能平台
+- 在线地址：https://car.nrydawang.shop/
+- 源码仓库：https://github.com/Zhiyu-gao/Carprice-fastapi-react
+- 作者：高志羽（https://nrydawang.shop/）
+- 技术/特性：二手车车源数据采集、二手车价格预测、AI 问答助手、论坛与私信、数据可视化大屏、React 网页端与移动端展示
+- 类型：BusinessApplication
+
+## 主要功能
+- 二手车车源数据采集与价格预测
+- AI 问答助手、论坛与私信
+- 数据可视化大屏与 React 网页端 / 移动端展示
+
+## 相关链接
+- 作者作品集：https://nrydawang.shop/
+- GitHub：https://github.com/Zhiyu-gao
