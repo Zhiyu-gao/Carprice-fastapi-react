@@ -11,7 +11,7 @@ docker run --rm \
   -v "$ROOT/backend:/backend:ro" -v "$ROOT/ai_service:/ai_service:ro" \
   -v "$PIP_CACHE_VOLUME:/root/.cache/pip" "$PYTHON_IMAGE" sh -c '
     pip install -q ruff==0.15.9 -i https://pypi.tuna.tsinghua.edu.cn/simple &&
-    ruff check --config /backend/pyproject.toml /backend/app /ai_service/app &&
+    ruff check --config /backend/pyproject.toml /backend/app /ai_service/app /ai_service/scripts &&
     python -c "import ast,pathlib; files=list(pathlib.Path(\"/backend/app\").rglob(\"*.py\"))+list(pathlib.Path(\"/ai_service/app\").rglob(\"*.py\")); [ast.parse(p.read_text(), filename=str(p)) for p in files]; print(f\"Python syntax: {len(files)} files OK\")"
   '
 

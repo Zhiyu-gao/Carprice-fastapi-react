@@ -10,6 +10,7 @@ router = APIRouter()
 
 class RagSearchRequest(BaseModel):
     query: str
+    top_k: int = 5
 
 
 def _read_text_from_upload(file: UploadFile) -> tuple[str, bytes]:
@@ -80,4 +81,5 @@ def search_rag(
     user: dict[str, int | str | None] = Depends(get_current_user_from_jwt),
 ):
     _ = user
-    return retrieve(body.query)
+    top_k = max(1, min(int(body.top_k or 5), 20))
+    return retrieve(body.query, top_k=top_k)

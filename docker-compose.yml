@@ -168,6 +168,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./ai_service/data:/app/data
+      - ./ai_service/eval:/app/eval
     command: >
       sh -c "
       uv run uvicorn app.main:app --host 0.0.0.0 --port 8080
