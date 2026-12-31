@@ -12,7 +12,7 @@ RUN uv sync --no-install-project
 
 # 国内网络下 apt 官方源很慢，改用阿里云镜像；libgomp1 是 lightgbm / xgboost 运行所需
 RUN for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do \
-      [ -f "$f" ] && sed -i 's|deb.debian.org|mirrors.aliyun.com|g' "$f"; \
+      [ -f "$f" ] && sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; \
     done && \
     apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 
