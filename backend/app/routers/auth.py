@@ -17,11 +17,17 @@ from app.schemas import (
     Token,
     UserRead,
 )
-from app.services.auth_service import authenticate_user, create_login_token
+from app.services.auth_service import (
+    authenticate_user,
+    create_login_token,
+    get_client_ip,
+    record_user_login,
+    touch_user_activity,
+)
 from app.services.auth_service import register_user as register_user_svc
 from app.utils.aliyun_email import is_email_configured, send_email_code
 from app.utils.email_store import generate_and_store_code, verify_code
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt  # 新增
@@ -103,6 +109,7 @@ def register_user(user_in: EmailRegisterRequest, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=Token)
 def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
@@ -114,6 +121,7 @@ def login(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户已被禁用")
 
+    record_user_login(db, user=user, ip=get_client_ip(request))
     access_token = create_login_token(user=user)
 
     return Token(access_token=access_token, token_type="bearer")
@@ -142,6 +150,7 @@ def get_wechat_login_url(state: str = Query(default="")):
 
 @router.get("/wechat/callback")
 def wechat_callback(
+    request: Request,
     code: str,
     state: str = "",
     db: Session = Depends(get_db),
@@ -248,6 +257,7 @@ def wechat_callback(
         db.commit()
         db.refresh(user)
 
+    record_user_login(db, user=user, ip=get_client_ip(request))
     jwt_token = create_login_token(user=user)
 
     redirect_query = urlencode(
@@ -293,6 +303,7 @@ def send_email_code_api(data: EmailCodeRequest):
 
 @router.post("/email/code-login", response_model=Token)
 def email_code_login(
+    request: Request,
     data: EmailCodeLoginRequest,
     db: Session = Depends(get_db),
 ):
@@ -312,6 +323,7 @@ def email_code_login(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户已被禁用")
 
+    record_user_login(db, user=user, ip=get_client_ip(request))
     access_token = create_login_token(user=user)
     return Token(access_token=access_token, token_type="bearer")
 
@@ -341,6 +353,7 @@ def reset_password_with_code(
 
 
 async def get_current_user(
+    request: Request,
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> models.User:
@@ -371,6 +384,7 @@ async def get_current_user(
             detail="用户已被禁用",
         )
 
+    touch_user_activity(db, user=user, ip=get_client_ip(request))
     return user
 
 

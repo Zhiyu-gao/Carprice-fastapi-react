@@ -63,3 +63,21 @@ def test_internal_operation_routes_require_login(buyer_token):
 
     r = requests.get(f"{API}/files/oss-url", params={"path": "data/not-exist.txt"}, timeout=10)
     assert r.status_code in (401, 403), f"oss-url unauth expected 401/403, got {r.status_code}"
+
+def test_admin_users_include_ip_and_last_used_fields(buyer_token, admin_token):
+    # 先触发一次已登录访问，再检查管理员列表是否返回活动字段
+    me = requests.get(f"{API}/me", headers=auth(buyer_token), timeout=10)
+    assert me.status_code == 200, me.text[:200]
+
+    r = requests.get(f"{API}/admin/users", headers=auth(admin_token), timeout=10)
+    assert r.status_code == 200
+    data = r.json()
+    items = data["items"] if isinstance(data, dict) else data
+    buyer = next((u for u in items if u.get("email") == "buyer@nrydawang.shop"), None)
+    assert buyer is not None, "buyer should exist in admin users"
+    for field in ("last_login_at", "last_login_ip", "last_used_at", "last_used_ip"):
+        assert field in buyer, f"missing field {field}"
+    assert buyer["last_login_at"]
+    assert buyer["last_login_ip"]
+    assert buyer["last_used_at"]
+    assert buyer["last_used_ip"]

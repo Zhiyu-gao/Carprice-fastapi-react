@@ -27,6 +27,10 @@ def list_users(
             "role": u.role,
             "is_active": u.is_active,
             "created_at": u.created_at,
+            "last_login_at": u.last_login_at,
+            "last_login_ip": u.last_login_ip,
+            "last_used_at": u.last_used_at,
+            "last_used_ip": u.last_used_ip,
         }
         for u in items
     ]

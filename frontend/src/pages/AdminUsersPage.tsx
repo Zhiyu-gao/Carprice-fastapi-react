@@ -23,6 +23,26 @@ const cardStyle: React.CSSProperties = {
 
 
 
+// 后端存的是 UTC 时间；转成北京时间展示，避免出现“差 8 小时”
+const formatBeijingTime = (value?: string | null) => {
+  if (!value) return "—";
+  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    ? value
+    : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+};
+
 const roleConfig = (role?: string) => {
   if (role === "admin") return { color: "#f59e0b", icon: <CrownOutlined />, text: "管理员" };
   if (role === "buyer") return { color: "#10b981", icon: <UserOutlined />, text: "买家" };
@@ -137,10 +157,36 @@ export default function AdminUsersPage() {
       ),
     },
     {
+      title: "最近 IP",
+      dataIndex: "last_used_ip",
+      width: 150,
+      render: (_: unknown, row: AdminUser) => {
+        const ip = row.last_used_ip || row.last_login_ip;
+        return (
+          <Text style={{ color: ip ? "#cbd5e1" : "#64748b", fontFamily: "monospace" }}>
+            {ip || "暂无记录"}
+          </Text>
+        );
+      },
+    },
+    {
+      title: "最后使用时间",
+      dataIndex: "last_used_at",
+      width: 190,
+      render: (_: unknown, row: AdminUser) => {
+        const time = row.last_used_at || row.last_login_at;
+        return (
+          <Text style={{ color: time ? "#94a3b8" : "#64748b" }}>
+            {formatBeijingTime(time)}
+          </Text>
+        );
+      },
+    },
+    {
       title: "注册时间",
       dataIndex: "created_at",
       width: 180,
-      render: (text: string) => <Text style={{ color: "#94a3b8" }}>{text}</Text>,
+      render: (text: string) => <Text style={{ color: "#94a3b8" }}>{formatBeijingTime(text)}</Text>,
     },
     {
       title: "操作",
@@ -183,7 +229,7 @@ export default function AdminUsersPage() {
           用户管理
         </Title>
         <Text style={{ color: "#94a3b8" }}>
-          查看注册用户并进行封禁管理
+          查看注册用户、最近使用 IP 与最后使用时间，并进行封禁管理
         </Text>
       </div>
 
@@ -246,7 +292,7 @@ export default function AdminUsersPage() {
             style: { marginTop: 16 },
           }}
           columns={columns}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 1320 }}
         />
       </Card>
     </div>

@@ -56,6 +56,10 @@ export type AdminUser = {
   role: string;
   is_active: number;
   created_at: string;
+  last_login_at?: string | null;
+  last_login_ip?: string | null;
+  last_used_at?: string | null;
+  last_used_ip?: string | null;
 };
 
 export type CrawlCar = {
