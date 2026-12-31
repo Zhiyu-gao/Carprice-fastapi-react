@@ -54,4 +54,6 @@ jobs:
       - run: npm ci --prefix mobile2
       - run: npm --prefix mobile2 run lint
       - run: npm --prefix mobile2 run typecheck
-      - run: npm --prefix mobile2 exec -- expo export --platform web
+      - name: Expo web export
+        working-directory: mobile2
+        run: npx expo export --platform web
